@@ -1,0 +1,57 @@
+# PR gate (§2.11): fmt/vet/unit + migrations-on-scratch-Postgres (service
+# containers are tooling, allowed — R-36e) + secret grep + forbidden-words grep
+# + Tier-A mockhived RUNNING (the TE-0 e2e suite drives mockhived in-process).
+name: pr
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  fmt-vet-unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.23" }
+      - name: gofmt
+        run: test -z "$(gofmt -l .)"
+      - name: vet
+        run: go vet ./...
+      - name: unit tests
+        run: go test ./controlplane/... ./mockhived/...
+
+  migrations-and-te0:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: nodehive
+          POSTGRES_DB: nodehive
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.23" }
+      - name: TE-0 e2e (migrations + mockhived-to-RUNNING merge gate)
+        env:
+          DATABASE_URL: postgres://postgres:nodehive@localhost:5432/nodehive
+        run: go test ./qa/e2e -v -timeout 10m
+
+  secret-grep:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: secret patterns
+        run: bash ops/ci/check-secrets.sh
+
+  forbidden-words:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: copy registry grep (skeleton; surfaces added as they land)
+        run: bash docs/registry/check-copy.sh --self-test

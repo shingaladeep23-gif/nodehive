@@ -1,0 +1,361 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"nodehive/controlplane/internal/auth"
+	"nodehive/controlplane/internal/domain"
+	"nodehive/controlplane/internal/httpx"
+	"nodehive/controlplane/internal/store"
+)
+
+type createInstanceReq struct {
+	SSHKeyID     string `json:"ssh_key_id"`
+	InstanceType string `json:"instance_type"` // always accepted, optional while one class exists (R-03)
+	Name         string `json:"name"`
+	HostID       string `json:"host_id"` // admin-only pin (R-13)
+}
+
+// POST /v1/instances (§3.1 step 1).
+func (s *Server) handleCreateInstance(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r)
+	if !p.EmailVerified {
+		httpx.WriteErr(w, http.StatusForbidden, httpx.CodeEmailUnverified, "verify your email address first")
+		return
+	}
+	var req createInstanceReq
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteErr(w, http.StatusUnprocessableEntity, httpx.CodeInvalidRequest, "invalid JSON body")
+		return
+	}
+	if !domain.ValidInstanceName(req.Name) {
+		httpx.WriteErr(w, http.StatusUnprocessableEntity, httpx.CodeInvalidRequest, "name must match [a-z0-9-], max 63 chars")
+		return
+	}
+
+	// Quota gate (open signup, quota 1 default; founder raises after contact).
+	var active, quota int
+	err := s.st.Pool.QueryRow(r.Context(), `SELECT
+		(SELECT count(*) FROM instances WHERE account_id=$1 AND state NOT IN ('DESTROYED','FAILED')),
+		(SELECT instance_quota FROM accounts WHERE id=$1)`, p.AccountID).Scan(&active, &quota)
+	if err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	if active >= quota {
+		httpx.WriteErr(w, http.StatusForbidden, httpx.CodeQuotaExceeded, "instance quota reached; contact hello@nodehive.io to raise it")
+		return
+	}
+
+	// SSH key (snapshot the text onto the row — key delete never breaks instances).
+	var pubKey string
+	err = s.st.Pool.QueryRow(r.Context(),
+		`SELECT public_key FROM ssh_keys WHERE id=$1 AND account_id=$2`, req.SSHKeyID, p.AccountID).Scan(&pubKey)
+	if errors.Is(err, pgx.ErrNoRows) {
+		httpx.WriteErr(w, http.StatusNotFound, httpx.CodeSSHKeyNotFound, "ssh key not found")
+		return
+	}
+	if err != nil {
+		httpx.WriteErr(w, http.StatusUnprocessableEntity, httpx.CodeInvalidRequest, "invalid ssh_key_id")
+		return
+	}
+
+	typeID := req.InstanceType
+	if typeID == "" {
+		// Optional while exactly one class exists (R-03).
+		if err := s.st.Pool.QueryRow(r.Context(), `SELECT id FROM instance_types LIMIT 1`).Scan(&typeID); err != nil {
+			httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+			return
+		}
+	} else {
+		var exists bool
+		_ = s.st.Pool.QueryRow(r.Context(), `SELECT EXISTS (SELECT 1 FROM instance_types WHERE id=$1)`, typeID).Scan(&exists)
+		if !exists {
+			httpx.WriteErr(w, http.StatusUnprocessableEntity, httpx.CodeInvalidRequest, "unknown instance_type")
+			return
+		}
+	}
+
+	pin := ""
+	if p.IsAdmin && req.HostID != "" {
+		pin = req.HostID // R-13: honored only for is_admin
+	}
+
+	id := auth.NewUUIDv7()
+	_, err = s.st.Pool.Exec(r.Context(), `INSERT INTO instances
+		(id, account_id, name, state, instance_type_id, ssh_public_key, requeue_deadline)
+		VALUES ($1,$2,$3,'REQUESTED',$4,$5, now() + interval '10 minutes')`,
+		id, p.AccountID, req.Name, typeID, pubKey)
+	if err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	_ = store.InsertEvent(r.Context(), s.st.Pool, "customer", p.AccountID, "instance", id, "instance.requested",
+		map[string]any{"instance_type": typeID})
+	s.sched.Nudge(id, pin)
+
+	s.writeInstanceDetail(w, r, p, id, http.StatusCreated)
+}
+
+// GET /v1/instances — G3 summary rows.
+func (s *Server) handleListInstances(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r)
+	rows, err := s.st.Pool.Query(r.Context(), `SELECT i.id::text, i.name, i.state, i.instance_type_id,
+		i.ssh_port, i.created_at, h.last_heartbeat_at, h.wg_handshake_age_s
+		FROM instances i LEFT JOIN hosts h ON h.id = i.host_id
+		WHERE i.account_id=$1 ORDER BY i.created_at DESC LIMIT 100`, p.AccountID)
+	if err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	defer rows.Close()
+	now := time.Now().UTC()
+	out := []map[string]any{}
+	for rows.Next() {
+		var id, state, typeID string
+		var name *string
+		var port *int
+		var created time.Time
+		var hb *time.Time
+		var wg *int
+		if err := rows.Scan(&id, &name, &state, &typeID, &port, &created, &hb, &wg); err != nil {
+			httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+			return
+		}
+		out = append(out, map[string]any{
+			"id": id, "name": name, "state": state, "instance_type": typeID,
+			"ssh_port": port, "host_reachable": domain.HostReachable(hb, wg, now), "created_at": created,
+		})
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// GET /v1/instances/:id — owner-scoped detail incl. fingerprints (R-28).
+func (s *Server) handleGetInstance(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r)
+	s.writeInstanceDetail(w, r, p, r.PathValue("id"), http.StatusOK)
+}
+
+func (s *Server) writeInstanceDetail(w http.ResponseWriter, r *http.Request, p principal, id string, status int) {
+	var (
+		name, errMsg, imageVersion *string
+		state, typeID              string
+		port                       *int
+		fps                        []byte
+		created, updated           time.Time
+		hb                         *time.Time
+		wg                         *int
+	)
+	err := s.st.Pool.QueryRow(r.Context(), `SELECT i.name, i.state, i.error_message, i.instance_type_id,
+		i.ssh_port, i.image_version, i.host_key_fingerprints, i.created_at, i.updated_at,
+		h.last_heartbeat_at, h.wg_handshake_age_s
+		FROM instances i LEFT JOIN hosts h ON h.id = i.host_id
+		WHERE i.id=$1 AND i.account_id=$2`, id, p.AccountID).
+		Scan(&name, &state, &errMsg, &typeID, &port, &imageVersion, &fps, &created, &updated, &hb, &wg)
+	if errors.Is(err, pgx.ErrNoRows) {
+		httpx.WriteErr(w, http.StatusNotFound, httpx.CodeNotFound, "instance not found")
+		return
+	}
+	if err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	var sshCommand *string
+	if state == domain.StateRunning && port != nil {
+		c := fmt.Sprintf("ssh ubuntu@%s -p %d", s.cfg.GatewayHost, *port)
+		sshCommand = &c
+	}
+	var fingerprints []string
+	if len(fps) > 0 {
+		_ = json.Unmarshal(fps, &fingerprints)
+	}
+	httpx.WriteJSON(w, status, map[string]any{
+		"id": id, "name": name, "state": state, "error_message": errMsg,
+		"instance_type": typeID, "ssh_port": port, "ssh_command": sshCommand,
+		"image_version": imageVersion, "host_reachable": domain.HostReachable(hb, wg, time.Now().UTC()),
+		"host_key_fingerprints": fingerprints, "created_at": created, "updated_at": updated,
+	})
+}
+
+// DELETE /v1/instances/:id — 202; semantics per §3.2 by current state.
+func (s *Server) handleDeleteInstance(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r)
+	id := r.PathValue("id")
+	ctx := r.Context()
+	tx, err := s.st.Pool.Begin(ctx)
+	if err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
+	var (
+		state   string
+		hostID  *string
+		sshPort *int
+	)
+	err = tx.QueryRow(ctx, `SELECT state, host_id::text, ssh_port FROM instances
+		WHERE id=$1 AND account_id=$2 FOR UPDATE`, id, p.AccountID).Scan(&state, &hostID, &sshPort)
+	if errors.Is(err, pgx.ErrNoRows) {
+		httpx.WriteErr(w, http.StatusNotFound, httpx.CodeNotFound, "instance not found")
+		return
+	}
+	if err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	now := time.Now().UTC()
+	switch state {
+	case domain.StateDestroyed:
+		httpx.WriteErr(w, http.StatusConflict, httpx.CodeAlreadyDestroyed, "instance already destroyed")
+		return
+	case domain.StateRequested:
+		// Nothing allocated.
+		if _, err := tx.Exec(ctx, `UPDATE instances SET state='DESTROYED', destroyed_at=$2, updated_at=$2 WHERE id=$1`, id, now); err != nil {
+			httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+			return
+		}
+		_ = store.InsertEvent(ctx, tx, "customer", p.AccountID, "instance", id, "instance.destroyed", nil)
+	case domain.StateFailed:
+		// Resources were freed at failure time (CREATE path) or quarantined FAULTY (DELETE path).
+		if _, err := tx.Exec(ctx, `UPDATE instances SET state='DESTROYED', destroyed_at=$2, updated_at=$2 WHERE id=$1`, id, now); err != nil {
+			httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+			return
+		}
+		_ = store.InsertEvent(ctx, tx, "customer", p.AccountID, "instance", id, "instance.destroyed", nil)
+	case domain.StateScheduled, domain.StateProvisioning:
+		// No DELETE_VM while CREATE_VM is in flight (one-in-flight unique);
+		// applied when CREATE reaches terminal status.
+		if _, err := tx.Exec(ctx, `UPDATE instances SET delete_requested=true, updated_at=$2 WHERE id=$1`, id, now); err != nil {
+			httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+			return
+		}
+		_ = store.InsertEvent(ctx, tx, "customer", p.AccountID, "instance", id, "instance.delete_requested", nil)
+	case domain.StateRunning:
+		var inFlight bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM commands WHERE instance_id=$1 AND status IN ('PENDING','ACKED'))`, id).Scan(&inFlight); err != nil {
+			httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+			return
+		}
+		if inFlight {
+			// DELETE waits for the in-flight reboot to reach terminal status (R-02).
+			if _, err := tx.Exec(ctx, `UPDATE instances SET delete_requested=true, updated_at=$2 WHERE id=$1`, id, now); err != nil {
+				httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+				return
+			}
+			_ = store.InsertEvent(ctx, tx, "customer", p.AccountID, "instance", id, "instance.delete_requested", nil)
+		} else {
+			payload := map[string]any{"vm_name": id}
+			if sshPort != nil {
+				payload["ssh_port"] = *sshPort
+			}
+			if hostID == nil {
+				httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "running instance without host")
+				return
+			}
+			if _, err := store.InsertCommand(ctx, tx, *hostID, id, domain.CmdDeleteVM, payload); err != nil {
+				httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+				return
+			}
+			if _, err := tx.Exec(ctx, `UPDATE instances SET state='DELETING', updated_at=$2 WHERE id=$1`, id, now); err != nil {
+				httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+				return
+			}
+			_ = store.InsertEvent(ctx, tx, "customer", p.AccountID, "instance", id, "instance.deleting", nil)
+		}
+	case domain.StateDeleting:
+		// Idempotent: already on its way out.
+	}
+	if err := tx.Commit(ctx); err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	httpx.WriteJSON(w, http.StatusAccepted, map[string]string{"status": "accepted"})
+}
+
+// POST /v1/instances/:id/reboot — R-02. Legal only in RUNNING; 409
+// command_in_flight while any command is PENDING/ACKED; RUNNING -> RUNNING.
+func (s *Server) handleRebootInstance(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r)
+	id := r.PathValue("id")
+	ctx := r.Context()
+	tx, err := s.st.Pool.Begin(ctx)
+	if err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
+	var state string
+	var hostID *string
+	err = tx.QueryRow(ctx, `SELECT state, host_id::text FROM instances
+		WHERE id=$1 AND account_id=$2 FOR UPDATE`, id, p.AccountID).Scan(&state, &hostID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		httpx.WriteErr(w, http.StatusNotFound, httpx.CodeNotFound, "instance not found")
+		return
+	}
+	if err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	if state != domain.StateRunning || hostID == nil {
+		httpx.WriteErr(w, http.StatusConflict, httpx.CodeNotRunning, "reboot is only available while the instance is RUNNING")
+		return
+	}
+	if _, err := store.InsertCommand(ctx, tx, *hostID, id, domain.CmdRebootVM, map[string]any{"vm_name": id}); err != nil {
+		if strings.Contains(err.Error(), "commands_one_in_flight") || strings.Contains(err.Error(), "duplicate key") {
+			httpx.WriteErr(w, http.StatusConflict, httpx.CodeCommandInFlight, "another operation is in progress for this instance")
+			return
+		}
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	_ = store.InsertEvent(ctx, tx, "customer", p.AccountID, "instance", id, "instance.reboot_requested", nil)
+	if err := tx.Commit(ctx); err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	httpx.WriteJSON(w, http.StatusAccepted, map[string]string{"status": "accepted"})
+}
+
+// GET /v1/instance-types — the single canonical availability endpoint (R-03).
+// available_count = AVAILABLE GPU slots on hosts passing the scheduler
+// eligibility filter (Backend plan Q3 formula, flagged for CTO confirmation).
+func (s *Server) handleInstanceTypes(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.st.Pool.Query(r.Context(), `SELECT t.id, t.gpu_model, t.vcpus, t.ram_mb, t.disk_gb, t.price_usd_hour,
+		COALESCE((SELECT count(*) FROM gpus g JOIN hosts h ON h.id = g.host_id
+		  WHERE g.status='AVAILABLE' AND h.status='ONLINE' AND h.instance_type_id = t.id
+		    AND h.last_heartbeat_at > now() - interval '60 seconds'
+		    AND COALESCE(h.disk_free_gb,0) > 75
+		    AND COALESCE((SELECT SUM(t2.disk_gb) FROM instances i2 JOIN instance_types t2 ON t2.id=i2.instance_type_id
+		                  WHERE i2.host_id=h.id AND i2.state NOT IN ('DESTROYED','FAILED')),0) + t.disk_gb <= h.disk_budget_gb
+		), 0) AS available_count
+		FROM instance_types t ORDER BY t.id`)
+	if err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	defer rows.Close()
+	out := []map[string]any{}
+	for rows.Next() {
+		var id, gpu string
+		var vcpus, ram, disk, avail int
+		var price float64
+		if err := rows.Scan(&id, &gpu, &vcpus, &ram, &disk, &price, &avail); err != nil {
+			httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+			return
+		}
+		out = append(out, map[string]any{
+			"id": id, "gpu_model": gpu, "vcpus": vcpus, "ram_mb": ram, "disk_gb": disk,
+			"price_usd_hour": price, "available_count": avail,
+		})
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}

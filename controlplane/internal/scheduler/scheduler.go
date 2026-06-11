@@ -1,0 +1,236 @@
+// Package scheduler implements §2.1: ONE goroutine, placements serialized,
+// triggered inline after create (Nudge) and every interval over the REQUESTED
+// partial index, oldest-first.
+package scheduler
+
+import (
+	"context"
+	"log"
+	"time"
+
+	"nodehive/controlplane/internal/domain"
+	"nodehive/controlplane/internal/store"
+)
+
+type nudgeReq struct {
+	instanceID string
+	pinHostID  string // R-13 admin pin; empty = spread-first
+}
+
+type Scheduler struct {
+	St       *store.Store
+	Interval time.Duration
+	nudge    chan nudgeReq
+}
+
+func New(st *store.Store, interval time.Duration) *Scheduler {
+	return &Scheduler{St: st, Interval: interval, nudge: make(chan nudgeReq, 64)}
+}
+
+// Nudge triggers an inline placement attempt for one instance (create path).
+// pinHostID is honored only when the API layer verified is_admin (R-13); a pin
+// is not persisted — on process restart a pinned-but-unplaced instance falls
+// back to spread-first.
+func (s *Scheduler) Nudge(instanceID, pinHostID string) {
+	select {
+	case s.nudge <- nudgeReq{instanceID, pinHostID}:
+	default: // queue full; the ticker pass will pick it up
+	}
+}
+
+func (s *Scheduler) Run(ctx context.Context) {
+	t := time.NewTicker(s.Interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case n := <-s.nudge:
+			if _, err := s.placeOne(ctx, n.instanceID, n.pinHostID); err != nil {
+				log.Printf("scheduler: place %s: %v", n.instanceID, err)
+			}
+		case <-t.C:
+			if err := s.PlacePending(ctx); err != nil {
+				log.Printf("scheduler: pass: %v", err)
+			}
+		}
+	}
+}
+
+// PlacePending places all REQUESTED instances oldest-first (spread-first rank).
+func (s *Scheduler) PlacePending(ctx context.Context) error {
+	rows, err := s.St.Pool.Query(ctx,
+		`SELECT id::text FROM instances WHERE state='REQUESTED' ORDER BY created_at ASC LIMIT 100`)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	for _, id := range ids {
+		if _, err := s.placeOne(ctx, id, ""); err != nil {
+			log.Printf("scheduler: place %s: %v", id, err)
+		}
+	}
+	return nil
+}
+
+type candidate struct {
+	hostID     string
+	blockStart int
+	blockSize  int
+	cursor     int
+}
+
+// placeOne runs the §2.1 eligibility filter + allocation transaction for one
+// REQUESTED instance. Constraint violations roll back and try the next host.
+func (s *Scheduler) placeOne(ctx context.Context, instanceID, pinHostID string) (bool, error) {
+	var (
+		typeID, sshKey       string
+		vcpus, ramMB, diskGB int
+		state                string
+	)
+	err := s.St.Pool.QueryRow(ctx, `SELECT i.state, i.instance_type_id, i.ssh_public_key, t.vcpus, t.ram_mb, t.disk_gb
+		FROM instances i JOIN instance_types t ON t.id=i.instance_type_id WHERE i.id=$1`, instanceID).
+		Scan(&state, &typeID, &sshKey, &vcpus, &ramMB, &diskGB)
+	if err != nil {
+		return false, err
+	}
+	if state != domain.StateRequested {
+		return false, nil
+	}
+
+	// image_version stamped from images.CURRENT (R-10); no CURRENT image = not placeable.
+	var imageVersion string
+	if err := s.St.Pool.QueryRow(ctx, `SELECT filename FROM images WHERE status='CURRENT'`).Scan(&imageVersion); err != nil {
+		return false, nil
+	}
+
+	// Eligibility: ONLINE + heartbeat <60 s + type match + >=1 AVAILABLE GPU +
+	// R-15 disk clause (reserve-as-if-full + disk_free_gb > 75). Admin pin (R-13)
+	// bypasses spread-first and the ONLINE requirement (DRAINING allowed); all
+	// other checks still apply. Rank: active count ASC, created_at ASC.
+	rows, err := s.St.Pool.Query(ctx, `
+		SELECT h.id::text, h.port_block_start, h.port_block_size,
+		       COALESCE(h.port_cursor, h.port_block_start - 1)
+		FROM hosts h
+		WHERE h.instance_type_id = $1
+		  AND h.last_heartbeat_at > now() - interval '60 seconds'
+		  AND ( ($2 <> '' AND h.id = $2::uuid AND h.status IN ('ONLINE','DRAINING'))
+		     OR ($2 = ''  AND h.status = 'ONLINE') )
+		  AND EXISTS (SELECT 1 FROM gpus g WHERE g.host_id = h.id AND g.status = 'AVAILABLE')
+		  AND COALESCE(h.disk_free_gb, 0) > 75
+		  AND COALESCE((SELECT SUM(t2.disk_gb) FROM instances i2
+		                JOIN instance_types t2 ON t2.id = i2.instance_type_id
+		                WHERE i2.host_id = h.id AND i2.state NOT IN ('DESTROYED','FAILED')), 0) + $3 <= h.disk_budget_gb
+		ORDER BY (SELECT count(*) FROM instances i3 WHERE i3.host_id = h.id
+		          AND i3.state NOT IN ('DESTROYED','FAILED')) ASC,
+		         h.created_at ASC`,
+		typeID, pinHostID, diskGB)
+	if err != nil {
+		return false, err
+	}
+	var cands []candidate
+	for rows.Next() {
+		var c candidate
+		if err := rows.Scan(&c.hostID, &c.blockStart, &c.blockSize, &c.cursor); err != nil {
+			rows.Close()
+			return false, err
+		}
+		cands = append(cands, c)
+	}
+	rows.Close()
+
+	for _, c := range cands {
+		placed, err := s.allocate(ctx, instanceID, c, imageVersion, sshKey, vcpus, ramMB, diskGB)
+		if err != nil {
+			log.Printf("scheduler: allocate on %s: %v (trying next host)", c.hostID, err)
+			continue
+		}
+		if placed {
+			return true, nil
+		}
+	}
+	return false, nil // stays REQUESTED; retried next pass; 10-min sweeper bounds it
+}
+
+// allocate is the single allocation transaction of §2.1 scheduler step 6.
+func (s *Scheduler) allocate(ctx context.Context, instanceID string, c candidate, imageVersion, sshKey string, vcpus, ramMB, diskGB int) (bool, error) {
+	tx, err := s.St.Pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
+	// Lowest pci_address among AVAILABLE GPUs on the chosen host.
+	var gpuID, pciAddr string
+	err = tx.QueryRow(ctx, `SELECT id::text, pci_address FROM gpus
+		WHERE host_id=$1 AND status='AVAILABLE' ORDER BY pci_address ASC LIMIT 1 FOR UPDATE SKIP LOCKED`,
+		c.hostID).Scan(&gpuID, &pciAddr)
+	if err != nil {
+		return false, nil // raced away; next host
+	}
+
+	// Port by per-host cursor (R-11), skipping active-instance ports.
+	prow, err := tx.Query(ctx, `SELECT ssh_port FROM instances
+		WHERE host_id=$1 AND ssh_port IS NOT NULL AND state NOT IN ('DESTROYED','FAILED')`, c.hostID)
+	if err != nil {
+		return false, err
+	}
+	var active []int
+	for prow.Next() {
+		var p int
+		if err := prow.Scan(&p); err != nil {
+			prow.Close()
+			return false, err
+		}
+		active = append(active, p)
+	}
+	prow.Close()
+	port, ok := NextPort(c.cursor, c.blockStart, c.blockSize, active)
+	if !ok {
+		return false, nil // block exhausted
+	}
+
+	if _, err := tx.Exec(ctx, `UPDATE gpus SET status='ALLOCATED' WHERE id=$1 AND status='AVAILABLE'`, gpuID); err != nil {
+		return false, err
+	}
+	tag, err := tx.Exec(ctx, `UPDATE instances
+		SET state='SCHEDULED', host_id=$2, gpu_id=$3, ssh_port=$4, image_version=$5,
+		    placement_attempts=placement_attempts+1, updated_at=now()
+		WHERE id=$1 AND state='REQUESTED'`,
+		instanceID, c.hostID, gpuID, port, imageVersion)
+	if err != nil {
+		return false, err
+	}
+	if tag.RowsAffected() != 1 {
+		return false, nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE hosts SET port_cursor=$2, updated_at=now() WHERE id=$1`, c.hostID, port); err != nil {
+		return false, err
+	}
+	if _, err := store.InsertCommand(ctx, tx, c.hostID, instanceID, domain.CmdCreateVM, map[string]any{
+		"vm_name":         instanceID,
+		"image_version":   imageVersion,
+		"ssh_public_key":  sshKey,
+		"gpu_pci_address": pciAddr,
+		"ssh_port":        port,
+		"vcpus":           vcpus,
+		"ram_mb":          ramMB,
+		"disk_gb":         diskGB,
+	}); err != nil {
+		return false, err
+	}
+	if err := store.InsertEvent(ctx, tx, "system", "", "instance", instanceID, "instance.scheduled",
+		map[string]any{"host_id": c.hostID, "ssh_port": port, "image_version": imageVersion}); err != nil {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
+}

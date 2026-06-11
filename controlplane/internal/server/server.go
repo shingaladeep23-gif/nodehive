@@ -1,0 +1,204 @@
+// Package server wires the monolith's HTTP surface: customer /v1, admin
+// /v1/admin, agent /agent, and GET /healthz — per the §2.1 tables. It is shared
+// by cmd/nodehive-api and the test harness.
+package server
+
+import (
+	"context"
+	"net/http"
+	"time"
+
+	"nodehive/controlplane/internal/auth"
+	"nodehive/controlplane/internal/httpx"
+	"nodehive/controlplane/internal/mailer"
+	"nodehive/controlplane/internal/store"
+)
+
+// Nudger is the scheduler seam (inline placement after create).
+type Nudger interface {
+	Nudge(instanceID, pinHostID string)
+}
+
+type Config struct {
+	GatewayHost  string // gw.nodehive.io — rendered into ssh_command
+	BaseURL      string // for verification links
+	CookieSecure bool   // false in local dev/tests (no TLS)
+}
+
+type Server struct {
+	cfg    Config
+	st     *store.Store
+	mail   mailer.Mailer
+	sched  Nudger
+	limits *httpx.RateLimiter
+}
+
+func New(cfg Config, st *store.Store, mail mailer.Mailer, sched Nudger) http.Handler {
+	s := &Server{cfg: cfg, st: st, mail: mail, sched: sched,
+		limits: httpx.NewRateLimiter(10, time.Minute)}
+
+	mux := http.NewServeMux()
+
+	// Health (deploy smoke + UptimeRobot anchor).
+	mux.HandleFunc("GET /healthz", s.handleHealthz)
+
+	// Auth surface.
+	mux.HandleFunc("POST /v1/auth/signup", s.handleSignup)
+	mux.HandleFunc("GET /v1/auth/verify-email", s.handleVerifyEmail)
+	mux.HandleFunc("POST /v1/auth/login", s.handleLogin)
+	mux.HandleFunc("POST /v1/auth/logout", s.requireCustomer(s.handleLogout))
+
+	// API keys (create is session-only: blocks key->key escalation).
+	mux.HandleFunc("POST /v1/api-keys", s.requireCustomer(s.handleCreateAPIKey))
+	mux.HandleFunc("GET /v1/api-keys", s.requireCustomer(s.handleListAPIKeys))
+	mux.HandleFunc("DELETE /v1/api-keys/{id}", s.requireCustomer(s.handleDeleteAPIKey))
+
+	// SSH keys.
+	mux.HandleFunc("POST /v1/ssh-keys", s.requireCustomer(s.handleCreateSSHKey))
+	mux.HandleFunc("GET /v1/ssh-keys", s.requireCustomer(s.handleListSSHKeys))
+	mux.HandleFunc("DELETE /v1/ssh-keys/{id}", s.requireCustomer(s.handleDeleteSSHKey))
+
+	// Instances.
+	mux.HandleFunc("POST /v1/instances", s.requireCustomer(s.handleCreateInstance))
+	mux.HandleFunc("GET /v1/instances", s.requireCustomer(s.handleListInstances))
+	mux.HandleFunc("GET /v1/instances/{id}", s.requireCustomer(s.handleGetInstance))
+	mux.HandleFunc("DELETE /v1/instances/{id}", s.requireCustomer(s.handleDeleteInstance))
+	mux.HandleFunc("POST /v1/instances/{id}/reboot", s.requireCustomer(s.handleRebootInstance))
+	mux.HandleFunc("GET /v1/instance-types", s.requireCustomer(s.handleInstanceTypes))
+
+	// Admin.
+	mux.HandleFunc("POST /v1/admin/hosts", s.requireAdmin(s.handleAdminCreateHost))
+	mux.HandleFunc("GET /v1/admin/hosts", s.requireAdmin(s.handleAdminListHosts))
+	mux.HandleFunc("PATCH /v1/admin/hosts/{id}", s.requireAdmin(s.handleAdminPatchHost))
+	mux.HandleFunc("POST /v1/admin/hosts/{id}/revoke-token", s.requireAdmin(s.handleAdminRevokeToken))
+
+	// Agent (per-host bearer; token IS the host identity).
+	mux.HandleFunc("POST /agent/register", s.handleAgentRegister)
+	mux.HandleFunc("POST /agent/heartbeat", s.requireAgent(s.handleAgentHeartbeat))
+	mux.HandleFunc("GET /agent/commands", s.requireAgent(s.handleAgentCommands))
+	mux.HandleFunc("POST /agent/commands/{id}/result", s.requireAgent(s.handleAgentResult))
+
+	var h http.Handler = mux
+	h = s.limits.Middleware("/v1/auth/", h)
+	h = httpx.LogRequests(h)
+	h = httpx.Recover(h)
+	return h
+}
+
+func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	var one int
+	if err := s.st.Pool.QueryRow(ctx, `SELECT 1`).Scan(&one); err != nil {
+		httpx.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "degraded", "db": "error"})
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok", "db": "ok"})
+}
+
+// ---- principals ----
+
+type principal struct {
+	AccountID     string
+	IsAdmin       bool
+	ViaAPIKey     bool
+	EmailVerified bool
+}
+
+type ctxKey int
+
+const principalKey ctxKey = 1
+
+func principalFrom(r *http.Request) principal {
+	p, _ := r.Context().Value(principalKey).(principal)
+	return p
+}
+
+// resolvePrincipal: session cookie or nh_live_ bearer (§2.1 auth table).
+func (s *Server) resolvePrincipal(r *http.Request) (principal, bool) {
+	ctx := r.Context()
+	if c, err := r.Cookie("nh_session"); err == nil && c.Value != "" {
+		h := auth.HashToken(c.Value)
+		var p principal
+		var verified *time.Time
+		err := s.st.Pool.QueryRow(ctx, `SELECT a.id::text, a.is_admin, a.email_verified_at
+			FROM sessions s JOIN accounts a ON a.id = s.account_id
+			WHERE s.token_hash=$1 AND s.expires_at > now() AND a.disabled_at IS NULL`, h).
+			Scan(&p.AccountID, &p.IsAdmin, &verified)
+		if err == nil {
+			p.EmailVerified = verified != nil
+			// 30-day sliding expiry, refreshed on use.
+			_, _ = s.st.Pool.Exec(ctx, `UPDATE sessions SET expires_at = now() + interval '30 days' WHERE token_hash=$1`, h)
+			return p, true
+		}
+	}
+	if ah := r.Header.Get("Authorization"); len(ah) > 7 && ah[:7] == "Bearer " {
+		tok := ah[7:]
+		if len(tok) > len(auth.PrefixAPIKey) && tok[:len(auth.PrefixAPIKey)] == auth.PrefixAPIKey {
+			h := auth.HashToken(tok)
+			var p principal
+			var verified *time.Time
+			err := s.st.Pool.QueryRow(ctx, `SELECT a.id::text, a.is_admin, a.email_verified_at
+				FROM api_keys k JOIN accounts a ON a.id = k.account_id
+				WHERE k.token_hash=$1 AND k.revoked_at IS NULL AND a.disabled_at IS NULL`, h).
+				Scan(&p.AccountID, &p.IsAdmin, &verified)
+			if err == nil {
+				p.EmailVerified = verified != nil
+				p.ViaAPIKey = true
+				_, _ = s.st.Pool.Exec(ctx, `UPDATE api_keys SET last_used_at = now() WHERE token_hash=$1`, h)
+				return p, true
+			}
+		}
+	}
+	return principal{}, false
+}
+
+func (s *Server) requireCustomer(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, ok := s.resolvePrincipal(r)
+		if !ok {
+			httpx.WriteErr(w, http.StatusUnauthorized, httpx.CodeUnauthorized, "authentication required")
+			return
+		}
+		next(w, r.WithContext(context.WithValue(r.Context(), principalKey, p)))
+	}
+}
+
+func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
+	return s.requireCustomer(func(w http.ResponseWriter, r *http.Request) {
+		if !principalFrom(r).IsAdmin {
+			httpx.WriteErr(w, http.StatusForbidden, httpx.CodeForbidden, "admin only")
+			return
+		}
+		next(w, r)
+	})
+}
+
+// requireAgent resolves nh_host_ bearers; the resolved host id IS the identity.
+func (s *Server) requireAgent(next func(w http.ResponseWriter, r *http.Request, hostID string)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ah := r.Header.Get("Authorization")
+		if len(ah) <= 7 || ah[:7] != "Bearer " {
+			httpx.WriteErr(w, http.StatusUnauthorized, httpx.CodeUnauthorized, "agent token required")
+			return
+		}
+		h := auth.HashToken(ah[7:])
+		var hostID string
+		err := s.st.Pool.QueryRow(r.Context(),
+			`SELECT id::text FROM hosts WHERE agent_token_hash=$1`, h).Scan(&hostID)
+		if err != nil {
+			// Revoked (R-18) or unknown -> 401; agent halts and retries auth.
+			httpx.WriteErr(w, http.StatusUnauthorized, httpx.CodeUnauthorized, "invalid agent token")
+			return
+		}
+		next(w, r, hostID)
+	}
+}
+
+func (s *Server) setSessionCookie(w http.ResponseWriter, token string) {
+	http.SetCookie(w, &http.Cookie{
+		Name: "nh_session", Value: token, Path: "/",
+		HttpOnly: true, Secure: s.cfg.CookieSecure, SameSite: http.SameSiteLaxMode,
+		MaxAge: 30 * 24 * 3600,
+	})
+}

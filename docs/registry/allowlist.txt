@@ -1,0 +1,3 @@
+# declared copy-ok ids (one per line) — rationale after the id
+durability-negation  locked negation: "Your instance disk is NOT backed up" (storage floor, must-say)
+hosts-gpu-series     /hosts requirements may say "RTX 3000/4000 series" (no price, R-04 compliant)

@@ -1,0 +1,12 @@
+# id<TAB>regex — seed set per §2.9 / R-25 / R-26 / R-27 / R-04. Docs Lead extends; ids stable.
+r25-automatically	automatically
+r27-uptime	\buptime\b
+r04-3090	3090
+r04-price	\$0\.35
+storage-floor	backed.up|snapshot|recoverable|encrypted at rest
+claim-instant	\binstant\b
+claim-unlimited	unlimited (bandwidth|traffic)
+claim-sla	\bSLA\b|[0-9]{2}(\.[0-9]+)?% (uptime|availability)
+claim-dc	datacenter|enterprise.grade
+claim-zerologs	zero.logs|never log
+claim-tee	\bTEE\b|confidential computing|attestation

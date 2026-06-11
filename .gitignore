@@ -1,0 +1,5 @@
+*.exe
+*.test
+mockhived-state/
+nodehive-mail.log
+/dist/
