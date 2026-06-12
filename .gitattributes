@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.go text eol=lf
+*.sh text eol=lf
+*.png binary
+*.qcow2 binary

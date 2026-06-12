@@ -46,7 +46,7 @@ func (s *Server) handleAdminCreateHost(w http.ResponseWriter, r *http.Request) {
 		VALUES ($1,$2,'ENROLLING',$3,$4, now() + interval '72 hours', $5,$6)`,
 		id, req.Name, req.InstanceType, tokHash, req.PortBlockStart, req.DiskBudgetGB)
 	if err != nil {
-		if strings.Contains(err.Error(), "duplicate key") {
+		if store.IsUniqueViolation(err, "") {
 			httpx.WriteErr(w, http.StatusConflict, httpx.CodeInvalidRequest, "host name or port block already in use")
 			return
 		}

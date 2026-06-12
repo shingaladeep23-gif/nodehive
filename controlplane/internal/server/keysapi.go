@@ -8,6 +8,7 @@ import (
 	"nodehive/controlplane/internal/auth"
 	"nodehive/controlplane/internal/domain"
 	"nodehive/controlplane/internal/httpx"
+	"nodehive/controlplane/internal/store"
 )
 
 // POST /v1/api-keys — SESSION ONLY (blocks key->key escalation); token shown once.
@@ -115,7 +116,7 @@ func (s *Server) handleCreateSSHKey(w http.ResponseWriter, r *http.Request) {
 		`INSERT INTO ssh_keys (id, account_id, name, public_key, fingerprint) VALUES ($1,$2,$3,$4,$5)`,
 		id, p.AccountID, req.Name, req.PublicKey, fp)
 	if err != nil {
-		if strings.Contains(err.Error(), "duplicate key") {
+		if store.IsUniqueViolation(err, "ssh_keys_account_id_fingerprint_key") {
 			httpx.WriteErr(w, http.StatusConflict, httpx.CodeDuplicateKey, "this key is already on your account")
 			return
 		}

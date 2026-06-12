@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -85,20 +84,39 @@ func (s *Server) handleCreateInstance(w http.ResponseWriter, r *http.Request) {
 
 	pin := ""
 	if p.IsAdmin && req.HostID != "" {
-		pin = req.HostID // R-13: honored only for is_admin
+		pin = req.HostID // R-13: honored only for is_admin; persisted (audit A-1)
 	}
 
 	id := auth.NewUUIDv7()
-	_, err = s.st.Pool.Exec(r.Context(), `INSERT INTO instances
-		(id, account_id, name, state, instance_type_id, ssh_public_key, requeue_deadline)
-		VALUES ($1,$2,$3,'REQUESTED',$4,$5, now() + interval '10 minutes')`,
-		id, p.AccountID, req.Name, typeID, pubKey)
+	tx, err := s.st.Pool.Begin(r.Context())
 	if err != nil {
 		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
 		return
 	}
-	_ = store.InsertEvent(r.Context(), s.st.Pool, "customer", p.AccountID, "instance", id, "instance.requested",
-		map[string]any{"instance_type": typeID})
+	defer tx.Rollback(r.Context()) //nolint:errcheck
+	var pinArg *string
+	if pin != "" {
+		pinArg = &pin
+	}
+	_, err = tx.Exec(r.Context(), `INSERT INTO instances
+		(id, account_id, name, state, instance_type_id, ssh_public_key, requeue_deadline, pinned_host_id)
+		VALUES ($1,$2,$3,'REQUESTED',$4,$5, now() + interval '10 minutes', $6)`,
+		id, p.AccountID, req.Name, typeID, pubKey, pinArg)
+	if err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	// Billing-seam events ride the same tx (audit D-2): a created instance
+	// without its event is a credit-SQL corruption, not a log gap.
+	if err := store.InsertEvent(r.Context(), tx, "customer", p.AccountID, "instance", id, "instance.requested",
+		map[string]any{"instance_type": typeID}); err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
 	s.sched.Nudge(id, pin)
 
 	s.writeInstanceDetail(w, r, p, id, http.StatusCreated)
@@ -222,14 +240,20 @@ func (s *Server) handleDeleteInstance(w http.ResponseWriter, r *http.Request) {
 			httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
 			return
 		}
-		_ = store.InsertEvent(ctx, tx, "customer", p.AccountID, "instance", id, "instance.destroyed", nil)
+		if err := store.InsertEvent(ctx, tx, "customer", p.AccountID, "instance", id, "instance.destroyed", nil); err != nil {
+			httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+			return
+		}
 	case domain.StateFailed:
 		// Resources were freed at failure time (CREATE path) or quarantined FAULTY (DELETE path).
 		if _, err := tx.Exec(ctx, `UPDATE instances SET state='DESTROYED', destroyed_at=$2, updated_at=$2 WHERE id=$1`, id, now); err != nil {
 			httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
 			return
 		}
-		_ = store.InsertEvent(ctx, tx, "customer", p.AccountID, "instance", id, "instance.destroyed", nil)
+		if err := store.InsertEvent(ctx, tx, "customer", p.AccountID, "instance", id, "instance.destroyed", nil); err != nil {
+			httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+			return
+		}
 	case domain.StateScheduled, domain.StateProvisioning:
 		// No DELETE_VM while CREATE_VM is in flight (one-in-flight unique);
 		// applied when CREATE reaches terminal status.
@@ -268,7 +292,11 @@ func (s *Server) handleDeleteInstance(w http.ResponseWriter, r *http.Request) {
 				httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
 				return
 			}
-			_ = store.InsertEvent(ctx, tx, "customer", p.AccountID, "instance", id, "instance.deleting", nil)
+			// Billing-stop seam rides the same tx (audit D-2).
+			if err := store.InsertEvent(ctx, tx, "customer", p.AccountID, "instance", id, "instance.deleting", nil); err != nil {
+				httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+				return
+			}
 		}
 	case domain.StateDeleting:
 		// Idempotent: already on its way out.
@@ -310,7 +338,7 @@ func (s *Server) handleRebootInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := store.InsertCommand(ctx, tx, *hostID, id, domain.CmdRebootVM, map[string]any{"vm_name": id}); err != nil {
-		if strings.Contains(err.Error(), "commands_one_in_flight") || strings.Contains(err.Error(), "duplicate key") {
+		if store.IsUniqueViolation(err, "commands_one_in_flight") {
 			httpx.WriteErr(w, http.StatusConflict, httpx.CodeCommandInFlight, "another operation is in progress for this instance")
 			return
 		}

@@ -96,15 +96,33 @@ func (s *Scheduler) placeOne(ctx context.Context, instanceID, pinHostID string) 
 		typeID, sshKey       string
 		vcpus, ramMB, diskGB int
 		state                string
+		delReq               bool
+		pinned               *string
 	)
-	err := s.St.Pool.QueryRow(ctx, `SELECT i.state, i.instance_type_id, i.ssh_public_key, t.vcpus, t.ram_mb, t.disk_gb
+	err := s.St.Pool.QueryRow(ctx, `SELECT i.state, i.instance_type_id, i.ssh_public_key, i.delete_requested,
+		i.pinned_host_id::text, t.vcpus, t.ram_mb, t.disk_gb
 		FROM instances i JOIN instance_types t ON t.id=i.instance_type_id WHERE i.id=$1`, instanceID).
-		Scan(&state, &typeID, &sshKey, &vcpus, &ramMB, &diskGB)
+		Scan(&state, &typeID, &sshKey, &delReq, &pinned, &vcpus, &ramMB, &diskGB)
 	if err != nil {
 		return false, err
 	}
 	if state != domain.StateRequested {
 		return false, nil
+	}
+	if delReq {
+		// REQUESTED + delete -> DESTROYED (§4.1); never place a doomed instance
+		// (audit D-3: covers the host-offline requeue race).
+		if _, err := s.St.Pool.Exec(ctx, `UPDATE instances SET state='DESTROYED', destroyed_at=now(), updated_at=now()
+			WHERE id=$1 AND state='REQUESTED'`, instanceID); err != nil {
+			return false, err
+		}
+		_ = store.InsertEvent(ctx, s.St.Pool, "system", "", "instance", instanceID, "instance.destroyed", nil)
+		return false, nil
+	}
+	// R-13 pin: the persisted column survives restarts; an explicit nudge pin
+	// (same create request) takes precedence but is always equal in practice.
+	if pinHostID == "" && pinned != nil {
+		pinHostID = *pinned
 	}
 
 	// image_version stamped from images.CURRENT (R-10); no CURRENT image = not placeable.

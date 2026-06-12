@@ -47,7 +47,7 @@ func (s *Server) handleSignup(w http.ResponseWriter, r *http.Request) {
 	_, err = s.st.Pool.Exec(r.Context(),
 		`INSERT INTO accounts (id, email, password_hash) VALUES ($1,$2,$3)`, accountID, req.Email, hash)
 	if err != nil {
-		if strings.Contains(err.Error(), "accounts_email_key") || strings.Contains(err.Error(), "duplicate key") {
+		if store.IsUniqueViolation(err, "accounts_email_key") {
 			httpx.WriteErr(w, http.StatusConflict, httpx.CodeEmailTaken, "an account with this email already exists")
 			return
 		}
