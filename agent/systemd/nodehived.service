@@ -1,0 +1,14 @@
+[Unit]
+Description=NodeHive host agent (nodehived)
+After=network-online.target libvirtd.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/local/bin/nodehived
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

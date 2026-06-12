@@ -1,0 +1,17 @@
+table inet nodehive_base {
+  chain input {
+    type filter hook input priority filter; policy accept;
+    iifname "virbr0" udp dport 67 accept                              # DHCP to dnsmasq
+    iifname "virbr0" meta l4proto { tcp, udp } th dport 53 accept     # DNS to dnsmasq
+    iifname "virbr0" counter drop                                     # H4: nothing else on host
+    iifname "wg0" ct state established,related accept                 # R-21 host wg0 drop
+    iifname "wg0" counter drop                                        #   (DNATed flows are forward-path)
+  }
+  chain forward {
+    type filter hook forward priority filter - 2; policy accept;      # before agent's filter-1
+    iifname "virbr0" tcp dport 25 counter drop                        # H5: spam brake
+    iifname "virbr0" oifname "wg0" ct state new counter drop          # H5: no gateway pivot
+    iifname "virbr0" ip daddr { 10.0.0.0/8, 172.16.0.0/12,
+      192.168.0.0/16, 169.254.0.0/16 } ct state new counter drop      # H5: no LAN scan
+  }
+}

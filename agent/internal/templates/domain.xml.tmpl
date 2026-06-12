@@ -1,0 +1,52 @@
+<domain type='kvm'>
+  <name>{{.DomainName}}</name>
+  <uuid>{{.InstanceID}}</uuid>
+  <memory unit='MiB'>{{.RAMMB}}</memory>
+  <memoryBacking><locked/></memoryBacking>
+  <vcpu placement='static'>{{.VCPUs}}</vcpu>
+  <os firmware='efi'>
+    <type arch='x86_64' machine='q35'>hvm</type>
+    <firmware><feature enabled='no' name='secure-boot'/></firmware>
+    <nvram template='/usr/share/OVMF/OVMF_VARS_4M.fd'>{{.NVRAMPath}}</nvram>
+    <boot dev='hd'/>
+  </os>
+  <features><acpi/><apic/></features>
+  <cpu mode='host-passthrough'/>
+  <on_poweroff>destroy</on_poweroff>
+  <on_reboot>restart</on_reboot>
+  <on_crash>destroy</on_crash>
+  <devices>
+    <disk type='file' device='disk'>
+      <driver name='qemu' type='qcow2' cache='none' io='native' discard='unmap' error_policy='enospc'/>
+      <source file='{{.DiskPath}}'/>
+      <target dev='vda' bus='virtio'/>
+    </disk>
+    <disk type='file' device='cdrom'>
+      <driver name='qemu' type='raw'/>
+      <source file='{{.SeedPath}}'/>
+      <target dev='sda' bus='sata'/>
+      <readonly/>
+    </disk>
+    <interface type='network'>
+      <source network='default'/>
+      <mac address='{{.MAC}}'/>
+      <model type='virtio'/>
+      <filterref filter='clean-traffic'/>
+    </interface>
+{{- if .GPUPCIAddress}}
+    <hostdev mode='subsystem' type='pci' managed='no'>
+      <source><address domain='0x{{.GPUDomain}}' bus='0x{{.GPUBus}}' slot='0x{{.GPUSlot}}' function='0x{{.GPUFunction}}'/></source>
+      <address type='pci' domain='0x0000' bus='0x05' slot='0x00' function='0x0' multifunction='on'/>
+      <rom bar='off'/>
+    </hostdev>
+    <hostdev mode='subsystem' type='pci' managed='no'>
+      <source><address domain='0x{{.AudioDomain}}' bus='0x{{.AudioBus}}' slot='0x{{.AudioSlot}}' function='0x{{.AudioFunction}}'/></source>
+      <address type='pci' domain='0x0000' bus='0x05' slot='0x00' function='0x1'/>
+      <rom bar='off'/>
+    </hostdev>
+{{- end}}
+    <serial type='pty'><target port='0'/></serial>
+    <console type='pty'><target type='serial' port='0'/></console>
+    <video><model type='none'/></video>
+  </devices>
+</domain>

@@ -1,0 +1,18 @@
+# NodeHive host agent configuration (installer-written from agent.yaml.tmpl).
+# NO shape block here -- shapes arrive only in CREATE_VM payloads (D6).
+# The agent never writes this file; config.Load hard-fails on unknown keys.
+
+control_plane_url: __CONTROL_PLANE_URL__
+enrollment_token: __ENROLLMENT_TOKEN__
+wg_interface: wg0
+state_dir: /var/lib/nodehive
+log_level: info
+
+# Golden images this host must hold (<= 3). Synced by imagesync; sha256 verified before rename.
+images:
+__IMAGES_BLOCK__
+
+# Founder-entered at install time. Each GPU: PCI address of the VGA function,
+# its audio function, marketing model name, VRAM in MB.
+gpus:
+__GPUS_BLOCK__

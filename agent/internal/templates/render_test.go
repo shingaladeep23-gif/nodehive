@@ -1,0 +1,129 @@
+package templates
+
+import (
+	"strings"
+	"testing"
+)
+
+const uuid = "0190b5a2-1111-7222-8333-0123456789ab"
+
+func TestH8KeyRegex(t *testing.T) {
+	valid := []string{
+		"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK7+abc comment here",
+		"ssh-rsa AAAAB3NzaC1yc2E=",
+		"ecdsa-sha2-nistp256 AAAA= user@host",
+	}
+	invalid := []string{
+		"",
+		"ssh-ed25519",                      // no key material
+		"ssh-dss AAAA=",                    // unsupported type
+		"ssh-ed25519 AAAA=\nssh-rsa BBBB=", // multi-line injection
+		"ssh-ed25519 AAAA$(rm -rf /)",      // shell metacharacters in b64
+		"#cloud-config\nssh-ed25519 AAAA=", // yaml injection
+	}
+	for _, k := range valid {
+		if err := ValidateSSHKey(k); err != nil {
+			t.Errorf("valid key rejected: %q", k)
+		}
+	}
+	for _, k := range invalid {
+		if err := ValidateSSHKey(k); err == nil {
+			t.Errorf("invalid key accepted (H8 breach): %q", k)
+		}
+	}
+}
+
+func TestRenderSeedThreeVariablesOnly(t *testing.T) {
+	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK7 test"
+	userData, metaData, err := RenderSeed(uuid, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ud, md := string(userData), string(metaData)
+	if !strings.Contains(ud, key) {
+		t.Fatal("user-data missing the customer key")
+	}
+	if !strings.Contains(md, "instance-id: nh-"+uuid) {
+		t.Fatalf("meta-data instance-id wrong:\n%s", md)
+	}
+	if !strings.Contains(md, "local-hostname: nh-0190b5a2") {
+		t.Fatalf("hostname must be nh-<first-8-hex> (R-09 contract):\n%s", md)
+	}
+	for _, leftover := range []string{"{{", "}}"} {
+		if strings.Contains(ud, leftover) || strings.Contains(md, leftover) {
+			t.Fatal("unrendered template variable")
+		}
+	}
+	// Locked user-data invariants (§2.6).
+	for _, want := range []string{"lock_passwd: true", "ssh_pwauth: false", "disable_root: true", "NOPASSWD"} {
+		if !strings.Contains(ud, want) {
+			t.Errorf("user-data missing %q", want)
+		}
+	}
+	if strings.Contains(ud, "package_update") || strings.Contains(ud, "packages:") {
+		t.Error("user-data must not update/install packages")
+	}
+}
+
+func TestRenderSeedRejectsBadKey(t *testing.T) {
+	if _, _, err := RenderSeed(uuid, "evil\ninjection"); err == nil {
+		t.Fatal("H8 must be enforced at render")
+	}
+}
+
+func TestMACFor(t *testing.T) {
+	mac, err := MACFor(uuid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mac != "52:54:00:67:89:ab" {
+		t.Fatalf("deterministic MAC contract broken: %s", mac)
+	}
+	if _, err := MACFor("not-a-uuid"); err == nil {
+		t.Fatal("non-UUID vm_name must be rejected")
+	}
+}
+
+func TestRenderDomainXML(t *testing.T) {
+	xml, err := RenderDomainXML(DomainParams{
+		InstanceID: uuid, VCPUs: 28, RAMMB: 49152,
+		DiskPath:      "/var/lib/nodehive/instances/x/disk.qcow2",
+		SeedPath:      "/var/lib/nodehive/instances/x/seed.iso",
+		NVRAMPath:     "/var/lib/nodehive/instances/x/nvram.fd",
+		MAC:           "52:54:00:67:89:ab",
+		GPUPCIAddress: "0000:01:00.0", AudioPCIAddress: "0000:01:00.1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(xml)
+	for _, want := range []string{
+		"<name>nh-" + uuid + "</name>",
+		"machine='q35'",
+		"<memoryBacking><locked/>",
+		"mode='host-passthrough'",
+		"error_policy='enospc'",               // R-24
+		"<filterref filter='clean-traffic'/>", // R-23
+		"<model type='none'/>",                // video none
+		"managed='no'",                        // hostdev contract
+		"multifunction='on'",
+		"<rom bar='off'/>",
+		"<on_reboot>restart</on_reboot>",
+		"<on_crash>destroy</on_crash>",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("domain.xml missing %q", want)
+		}
+	}
+	// No GPU -> no hostdev (TE-1 non-passthrough fallback).
+	xml2, err := RenderDomainXML(DomainParams{
+		InstanceID: uuid, VCPUs: 2, RAMMB: 3072,
+		DiskPath: "d", SeedPath: "s", NVRAMPath: "n", MAC: "52:54:00:00:00:01",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(xml2), "hostdev") {
+		t.Fatal("non-GPU domain must not contain hostdevs")
+	}
+}

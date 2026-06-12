@@ -1,0 +1,15 @@
+# NodeHive host WireGuard config (installer-written; chmod 600).
+# Host WG IP derives from port_block_start: 10.77.0.(9+n), n = (port_block_start-20000)/1000 + 1.
+# AllowedIPs is the gateway /32 ONLY -- hosts never reach each other through the hub (UNIFIED_DESIGN 5.1).
+
+[Interface]
+Address = __HOST_WG_IP__/24
+PrivateKey = __GENERATED__
+MTU = 1380
+
+[Peer]
+# NodeHive gateway hub
+PublicKey = __GATEWAY_PUBKEY__
+Endpoint = gw.nodehive.io:51820
+AllowedIPs = 10.77.0.1/32
+PersistentKeepalive = 25
