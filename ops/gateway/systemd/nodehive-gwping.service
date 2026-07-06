@@ -1,0 +1,8 @@
+[Unit]
+Description=NodeHive gateway dead-man ping (healthchecks.io) — proves the gateway is alive
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'test -f /etc/nodehive/gwping.url && curl -fsS -m 10 "$(cat /etc/nodehive/gwping.url)" >/dev/null'

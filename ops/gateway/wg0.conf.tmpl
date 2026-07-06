@@ -1,0 +1,17 @@
+# NodeHive gateway WireGuard hub (§5.1). Repo-mirrored; chmod 600 on-box.
+# PrivateKey stays __FROM_OFFLINE_KEYSTORE__ in git (R-38) — the raw key lives
+# only on-box (0600) + the founder offline keystore. provision-gateway.sh injects
+# the real key (generated on first run, or pasted from the keystore).
+# Per-host [Peer] stanzas are appended by add-host.sh (repo-first).
+
+[Interface]
+Address = 10.77.0.1/24
+ListenPort = 51820
+MTU = 1380
+PrivateKey = __FROM_OFFLINE_KEYSTORE__
+
+# ---- per-host peers below (add-host.sh) ----
+# [Peer]
+# # host 1 (block 20000-20999)
+# PublicKey = <host wg pubkey>
+# AllowedIPs = 10.77.0.10/32

@@ -1,0 +1,49 @@
+#!/usr/sbin/nft -f
+# NodeHive gateway ruleset (§5.3, R-21). Static, repo-mirrored, founder-edited at
+# host onboarding only. provision-gateway.sh substitutes __PUB_IF__ with the VPS
+# public interface and seeds admin_allowlist with the founder's SSH source IP.
+# Per-host DNAT rules are appended to chain prerouting by add-host.sh (repo-first).
+# Single inet table: inet supports nat hooks on modern kernels (as the host agent's
+# inet nodehive table already relies on).
+
+define PUB = "__PUB_IF__"
+define WG  = "wg0"
+
+table inet nodehive_gw {
+  set admin_allowlist {
+    type ipv4_addr
+    flags interval
+    # founder IP(s); seeded with $SSH_CLIENT by provision-gateway.sh.
+    # add more: nft add element inet nodehive_gw admin_allowlist { 203.0.113.7 }
+  }
+
+  chain input {
+    type filter hook input priority filter; policy drop;
+    iif "lo" accept
+    ct state established,related accept
+    ct state invalid drop
+    meta l4proto { icmp, ipv6-icmp } accept
+    udp dport 51820 accept                                # WireGuard
+    tcp dport 22 ip saddr @admin_allowlist accept         # founder admin SSH only
+    iif $PUB tcp dport 20000-59999 accept                 # customer SSH (iif mandatory, R-21)
+  }
+
+  chain forward {
+    type filter hook forward priority filter; policy drop;
+    ct state established,related accept
+    tcp flags syn tcp option maxseg size set rt mtu       # MSS clamp (PPPoE-safe, §5.6)
+    iif $PUB oif $WG ct state new tcp dport 20000-59999 log prefix "nh-conn " accept
+    iif $WG ct state new drop                             # compromised host reaches nothing (incl wg0->wg0)
+  }
+
+  chain prerouting {
+    type nat hook prerouting priority dstnat; policy accept;
+    # __HOST_DNAT_RULES__  (appended by add-host.sh; repo-first)
+    # example: iif "eth0" tcp dport 20000-20999 dnat ip to 10.77.0.10
+  }
+
+  chain postrouting {
+    type nat hook postrouting priority srcnat; policy accept;
+    oif $WG masquerade                                    # SNAT to 10.77.0.1 (no asymmetric routing)
+  }
+}

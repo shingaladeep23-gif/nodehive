@@ -1,0 +1,24 @@
+[Unit]
+Description=NodeHive control plane (nodehive-api: /v1 + /agent + scheduler + sweepers + healthz)
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=nodehive
+Group=nodehive
+EnvironmentFile=/etc/nodehive/api.env
+ExecStart=/opt/nodehive/current/nodehive-api
+WorkingDirectory=/opt/nodehive/current
+Restart=always
+RestartSec=2
+# base hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/log/nodehive
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

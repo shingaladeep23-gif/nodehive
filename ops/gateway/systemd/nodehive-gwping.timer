@@ -1,0 +1,10 @@
+[Unit]
+Description=NodeHive gateway dead-man ping every 5 min (PAGE if absent > 10 min, R-36)
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

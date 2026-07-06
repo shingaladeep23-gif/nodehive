@@ -1,0 +1,10 @@
+[Unit]
+Description=NodeHive hourly encrypted DB backup -> R2 (T25, RPO 1h)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=nodehive
+EnvironmentFile=/etc/nodehive/api.env
+ExecStart=/opt/nodehive/current/ops/backup/backup.sh

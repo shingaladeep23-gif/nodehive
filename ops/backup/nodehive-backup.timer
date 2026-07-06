@@ -1,0 +1,9 @@
+[Unit]
+Description=NodeHive hourly backup (missed ping > 70min -> alert #5, R-36)
+
+[Timer]
+OnCalendar=*:07:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

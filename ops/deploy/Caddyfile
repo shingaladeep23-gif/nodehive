@@ -1,0 +1,20 @@
+# NodeHive control-plane reverse proxy (§1, §2.8, R-29). Single origin serves the
+# /v1 + /agent API and the dashboard static files — no CORS, SameSite=Lax works,
+# one cert. gw.nodehive.io carries NO TLS (raw DNAT); images.* TLS is R2/Cloudflare.
+# Caddy auto-provisions the cert + the :80->:443 redirect (do not add a manual http block).
+{$NODEHIVE_API_FQDN:api.nodehive.io} {
+    encode zstd gzip
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        -Server
+    }
+    reverse_proxy 127.0.0.1:8080 {
+        transport http {
+            # must exceed GET /agent/commands?wait=30 (long-poll)
+            read_timeout 90s
+            write_timeout 90s
+            dial_timeout 5s
+        }
+        flush_interval -1     # stream the long-poll, no buffering
+    }
+}
