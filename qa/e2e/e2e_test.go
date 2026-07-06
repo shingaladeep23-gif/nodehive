@@ -19,12 +19,30 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"nodehive/controlplane/harness"
 	"nodehive/mockhived"
 )
+
+// outageGate wraps the handler so a test can simulate a control-plane outage by
+// returning 503 on every request (the httptest port stays stable so the agent's
+// captured APIURL keeps working). Default (down=false) is a pass-through, so
+// existing tests are unaffected.
+type outageGate struct {
+	h    http.Handler
+	down atomic.Bool
+}
+
+func (g *outageGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if g.down.Load() {
+		http.Error(w, "control plane unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	g.h.ServeHTTP(w, r)
+}
 
 // fakeSSHKey builds an H8-shaped key with a decodable base64 blob.
 func fakeSSHKey(seed string) string {
@@ -40,6 +58,7 @@ type env struct {
 	ts   *httptest.Server
 	mail *harness.Capture
 	cli  *http.Client
+	gate *outageGate
 }
 
 func startEnv(t *testing.T) *env {
@@ -58,11 +77,12 @@ func startEnv(t *testing.T) *env {
 	}
 	t.Cleanup(he.Close)
 
-	ts := httptest.NewServer(he.Handler)
+	gate := &outageGate{h: he.Handler}
+	ts := httptest.NewServer(gate)
 	t.Cleanup(ts.Close)
 
 	jar, _ := cookiejar.New(nil)
-	return &env{t: t, st: he.St, ts: ts, mail: he.Mail, cli: &http.Client{Jar: jar, Timeout: 40 * time.Second}}
+	return &env{t: t, st: he.St, ts: ts, mail: he.Mail, cli: &http.Client{Jar: jar, Timeout: 40 * time.Second}, gate: gate}
 }
 
 func migrationsDir(t *testing.T) string {

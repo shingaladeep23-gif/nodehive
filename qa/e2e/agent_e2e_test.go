@@ -106,8 +106,12 @@ func (v *aeVirt) NetUpdateDHCPHost(ctx context.Context, op, mac, ip string) erro
 	delete(v.resv, mac)
 	return nil
 }
+func (v *aeVirt) ReleaseStaleLease(ctx context.Context, ip, keepMAC string) error { return nil }
 func (v *aeVirt) QemuImgOverlay(ctx context.Context, b, d string, s int) error {
 	return os.WriteFile(d, []byte("qcow2"), 0o600)
+}
+func (v *aeVirt) QemuImgCreate(ctx context.Context, d string, s int) error {
+	return os.WriteFile(d, []byte("qcow2-data"), 0o600)
 }
 func (v *aeVirt) CloudLocalds(ctx context.Context, iso, u, m string) error {
 	return os.WriteFile(iso, []byte("iso"), 0o600)
