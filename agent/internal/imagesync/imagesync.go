@@ -117,7 +117,10 @@ func (s *Syncer) syncOne(ctx context.Context, spec config.ImageSpec) error {
 	default:
 		return fmt.Errorf("download: status %d", resp.StatusCode)
 	}
-	f, err := os.OpenFile(partial, os.O_CREATE|os.O_WRONLY, 0o600)
+	// 0644: the golden image is the read-only backing file; unprivileged
+	// libvirt-qemu (H2) must read it directly because chattr +i prevents
+	// libvirt from chowning it.
+	f, err := os.OpenFile(partial, os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return err
 	}
@@ -152,6 +155,10 @@ func (s *Syncer) syncOne(ctx context.Context, spec config.ImageSpec) error {
 	}
 	if err := os.Rename(partial, final); err != nil {
 		return err
+	}
+	// Ensure world-readable before making immutable (umask may have stripped bits).
+	if err := os.Chmod(final, 0o644); err != nil {
+		return fmt.Errorf("chmod 0644: %w", err)
 	}
 	if s.Chattr != nil {
 		if err := s.Chattr(final); err != nil {

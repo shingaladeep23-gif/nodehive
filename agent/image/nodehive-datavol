@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# nodehive-datavol — manage YOUR encrypted data volume.
+#
+# The data volume (default /dev/vdb) is LUKS2-encrypted with a passphrase YOU,
+# the renter, supply over your SSH session. NodeHive — both the host machine you
+# rented and our platform — never sees this passphrase and stores only ciphertext
+# on disk. If the machine is powered off and its disk inspected, your data is
+# unreadable. If you lose the passphrase, the data is unrecoverable by anyone,
+# including us (that is the point).
+#
+#   sudo nodehive-datavol init     # first time: encrypt + format + mount at /data
+#   sudo nodehive-datavol open     # after a reboot/resume: unlock + mount
+#   sudo nodehive-datavol close    # unmount + lock
+#   sudo nodehive-datavol status   # show state
+#
+# The passphrase is read from your terminal (hidden) or piped on stdin; it is
+# NEVER taken from a command-line argument or an environment variable, so it does
+# not leak into shell history, the process table, or logs.
+set -euo pipefail
+
+DEV="${NH_DATA_DEV:-/dev/vdb}"
+MAPPER="nhdata"
+MOUNT="/data"
+
+die() { echo "nodehive-datavol: $*" >&2; exit 1; }
+need_root() { [[ "$(id -u)" -eq 0 ]] || die "run with sudo"; }
+have_dev() { [[ -b "$DEV" ]] || die "no data volume at $DEV — this instance has no encrypted data disk"; }
+
+# read_pass: no-echo prompt on a TTY, otherwise one line from stdin (piped).
+read_pass() {
+  local p
+  if [[ -t 0 ]]; then
+    read -r -s -p "Passphrase: " p; echo >&2
+  else
+    read -r p
+  fi
+  [[ -n "$p" ]] || die "empty passphrase"
+  printf '%s' "$p"
+}
+
+cmd_init() {
+  need_root; have_dev
+  if cryptsetup isLuks "$DEV" 2>/dev/null; then
+    die "$DEV is already encrypted — use 'open' (re-init would destroy existing data)"
+  fi
+  local p; p="$(read_pass)"
+  # LUKS2 with the memory-hard argon2id KDF; passphrase piped on stdin ('-'),
+  # never on the command line. --batch-mode skips the destructive-action prompt.
+  printf '%s' "$p" | cryptsetup luksFormat --type luks2 --pbkdf argon2id --batch-mode "$DEV" -
+  printf '%s' "$p" | cryptsetup open "$DEV" "$MAPPER" -
+  mkfs.ext4 -q "/dev/mapper/$MAPPER"
+  mkdir -p "$MOUNT"
+  mount "/dev/mapper/$MAPPER" "$MOUNT"
+  echo "Encrypted data volume ready at $MOUNT. Store your files there."
+}
+
+cmd_open() {
+  need_root; have_dev
+  cryptsetup isLuks "$DEV" 2>/dev/null || die "$DEV is not encrypted yet — run 'init' first"
+  if [[ ! -e "/dev/mapper/$MAPPER" ]]; then
+    local p; p="$(read_pass)"
+    printf '%s' "$p" | cryptsetup open "$DEV" "$MAPPER" -
+  fi
+  mkdir -p "$MOUNT"
+  mountpoint -q "$MOUNT" || mount "/dev/mapper/$MAPPER" "$MOUNT"
+  echo "Data volume unlocked and mounted at $MOUNT."
+}
+
+cmd_close() {
+  need_root
+  if mountpoint -q "$MOUNT"; then umount "$MOUNT"; fi
+  if [[ -e "/dev/mapper/$MAPPER" ]]; then cryptsetup close "$MAPPER"; fi
+  echo "Data volume locked."
+}
+
+cmd_status() {
+  echo "device:  $DEV ($([[ -b "$DEV" ]] && echo present || echo absent))"
+  echo "luks:    $(cryptsetup isLuks "$DEV" 2>/dev/null && echo yes || echo no)"
+  echo "open:    $([[ -e "/dev/mapper/$MAPPER" ]] && echo yes || echo no)"
+  echo "mounted: $(mountpoint -q "$MOUNT" && echo "$MOUNT" || echo no)"
+}
+
+case "${1:-}" in
+  init)   cmd_init ;;
+  open)   cmd_open ;;
+  close)  cmd_close ;;
+  status) cmd_status ;;
+  *)      die "usage: nodehive-datavol {init|open|close|status}" ;;
+esac

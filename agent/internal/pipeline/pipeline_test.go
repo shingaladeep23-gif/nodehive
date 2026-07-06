@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,9 +21,10 @@ const uuid = "0190b5a2-1111-7222-8333-0123456789ab"
 // ---- fakes -----------------------------------------------------------------
 
 type fakeVirt struct {
-	failStep     string // overlay|seed|dhcp|define|autostart|start
+	failStep     string // overlay|seed|dhcp|define|autostart|start|data-volume
 	domains      map[string]string
 	reservations map[string]string // mac -> ip
+	dataDiskGB   int               // last QemuImgCreate size (0 = never called)
 }
 
 func newFakeVirt() *fakeVirt {
@@ -92,11 +95,19 @@ func (v *fakeVirt) NetUpdateDHCPHost(ctx context.Context, op, mac, ip string) er
 	delete(v.reservations, mac)
 	return nil
 }
+func (v *fakeVirt) ReleaseStaleLease(ctx context.Context, ip, keepMAC string) error { return nil }
 func (v *fakeVirt) QemuImgOverlay(ctx context.Context, backing, dst string, sizeGB int) error {
 	if v.failStep == "overlay" {
 		return errors.New("injected overlay failure")
 	}
 	return os.WriteFile(dst, []byte("qcow2"), 0o600)
+}
+func (v *fakeVirt) QemuImgCreate(ctx context.Context, dst string, sizeGB int) error {
+	if v.failStep == "data-volume" {
+		return errors.New("injected data-volume failure")
+	}
+	v.dataDiskGB = sizeGB
+	return os.WriteFile(dst, []byte("qcow2-data"), 0o600)
 }
 func (v *fakeVirt) CloudLocalds(ctx context.Context, seedISO, userData, metaData string) error {
 	if v.failStep == "seed" {
@@ -251,6 +262,55 @@ func TestCreateHappyPath(t *testing.T) {
 	}
 }
 
+// Data volume: DataDiskGB>0 runs the data-volume step (creating data.qcow2) and
+// renders the vdb disk into the domain. DataDiskGB==0 (TestCreateHappyPath) omits
+// both — the feature is a no-op when off.
+func TestCreateDataVolume(t *testing.T) {
+	r := newRig(t)
+	p := payload()
+	p.DataDiskGB = 100
+	if _, err := Create(context.Background(), r.deps, "cmd-data", p); err != nil {
+		t.Fatal(err)
+	}
+	if r.virt.dataDiskGB != 100 {
+		t.Fatalf("QemuImgCreate not called with 100 GB (got %d)", r.virt.dataDiskGB)
+	}
+	// data-volume step is journaled between overlay and seed.
+	want := []string{"preconditions", "workspace", "overlay", "data-volume", "seed", "nvram",
+		"dhcp-reservation", "define-start", "dnat", "ssh-ready", "keyscan"}
+	if len(r.j.steps) != len(want) {
+		t.Fatalf("journal steps: %v", r.j.steps)
+	}
+	for i := range want {
+		if r.j.steps[i] != want[i] {
+			t.Fatalf("step %d: got %s want %s", i, r.j.steps[i], want[i])
+		}
+	}
+	ws := filepath.Join(r.deps.Cfg.StateDir, "instances", uuid)
+	if _, err := os.Stat(filepath.Join(ws, "data.qcow2")); err != nil {
+		t.Fatalf("data.qcow2 not created: %v", err)
+	}
+	xml, err := os.ReadFile(filepath.Join(ws, "domain.xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(xml), "data.qcow2") || !strings.Contains(string(xml), "vdb") {
+		t.Fatalf("domain.xml missing the data volume:\n%s", xml)
+	}
+}
+
+// The data volume created on a failed CREATE must be cleaned up (rm -rf ws).
+func TestCreateDataVolumeFailureZeroResidue(t *testing.T) {
+	r := newRig(t)
+	r.virt.failStep = "data-volume"
+	p := payload()
+	p.DataDiskGB = 100
+	if _, err := Create(context.Background(), r.deps, "cmd-df", p); err == nil {
+		t.Fatal("expected data-volume failure")
+	}
+	r.assertZeroResidue(t)
+}
+
 // T29b: injected failure at each step leaves zero residue.
 func TestCreateFailEachStepZeroResidue(t *testing.T) {
 	cases := []struct {
@@ -315,6 +375,75 @@ func TestCreateRedeliveryProbePass(t *testing.T) {
 	// Only the preconditions step may have been journaled — no rebuild steps.
 	if got := r.j.steps[stepsBefore:]; len(got) != 1 || got[0] != "preconditions" {
 		t.Fatalf("redelivered CREATE must not rebuild a healthy VM: extra steps %v", got)
+	}
+}
+
+// CR-1 (Windows Development Host Mode): DevNoPassthrough renders a NON-GPU
+// domain even though the CREATE payload carries an allocated gpu_pci_address,
+// while still deriving the per-slot reserved IP and installing the DNAT. The
+// rendered domain.xml must contain no <hostdev>. Production (flag unset) keeps
+// rendering the hostdev — covered by TestCreateHappyPath.
+func TestCreateDevNoPassthrough(t *testing.T) {
+	r := newRig(t)
+	r.deps.DevNoPassthrough = true
+	detail, err := Create(context.Background(), r.deps, "cmd-dev", payload())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// IP still derived from the GPU slot (slot 0 -> .100), DNAT installed.
+	if detail.VMIP != "192.168.122.100" {
+		t.Fatalf("dev mode must still derive the slot IP: %s", detail.VMIP)
+	}
+	if r.net.rules[20003] != "192.168.122.100" {
+		t.Fatalf("dev mode must still install the DNAT rule: %v", r.net.rules)
+	}
+	// The rendered domain.xml must have NO passthrough.
+	xml, err := os.ReadFile(filepath.Join(r.deps.Cfg.StateDir, "instances", uuid, "domain.xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(xml), "hostdev") {
+		t.Fatalf("DevNoPassthrough must render a non-GPU domain (no <hostdev>):\n%s", xml)
+	}
+	if !strings.Contains(string(xml), "<name>nh-"+uuid+"</name>") {
+		t.Fatal("domain name wrong")
+	}
+}
+
+// Guard: with the flag UNSET (production default), the same GPU payload renders
+// the hostdev — the dev lever must not leak into production behavior.
+func TestCreateProductionRendersHostdev(t *testing.T) {
+	r := newRig(t)
+	if _, err := Create(context.Background(), r.deps, "cmd-prod", payload()); err != nil {
+		t.Fatal(err)
+	}
+	xml, err := os.ReadFile(filepath.Join(r.deps.Cfg.StateDir, "instances", uuid, "domain.xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(xml), "hostdev") {
+		t.Fatalf("production default must render the allocated GPU hostdev:\n%s", xml)
+	}
+}
+
+// TestCreateWorkspacePerms guards the unprivileged-QEMU fix: the per-VM
+// workspace must be 0711 (traversable, not listable) so libvirt-qemu can reach
+// the disk. POSIX-only (Windows has no Unix perms).
+func TestCreateWorkspacePerms(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("POSIX permissions only")
+	}
+	r := newRig(t)
+	if _, err := Create(context.Background(), r.deps, "cmd-perms", payload()); err != nil {
+		t.Fatal(err)
+	}
+	ws := filepath.Join(r.deps.Cfg.StateDir, "instances", uuid)
+	fi, err := os.Stat(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o711 {
+		t.Fatalf("workspace must be 0711 for unprivileged libvirt-qemu traversal, got %o", fi.Mode().Perm())
 	}
 }
 

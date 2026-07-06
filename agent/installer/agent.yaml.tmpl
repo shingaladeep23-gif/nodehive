@@ -13,6 +13,8 @@ images:
 __IMAGES_BLOCK__
 
 # Founder-entered at install time. Each GPU: PCI address of the VGA function,
-# its audio function, marketing model name, VRAM in MB.
+# its audio function, marketing model name, VRAM in MB. Optional rom_file (an
+# absolute path to an extracted vBIOS) is required only for dGPUs whose ROM is
+# not device-readable, e.g. laptop GPUs (B3); set it after vBIOS extraction.
 gpus:
 __GPUS_BLOCK__

@@ -99,15 +99,31 @@ func main() {
 
 	client := &wire.Client{BaseURL: cfg.ControlPlaneURL, Token: token}
 
+	// DEV-ONLY (Windows Development Host Mode): render non-GPU domains so the
+	// real agent runs on a box with no passthrough-capable GPU. Default OFF;
+	// production builds never set this. See design/execution/windows-dev-host-mode.md.
+	devNoPassthrough := os.Getenv("NODEHIVE_DEV_NO_PASSTHROUGH") == "1"
+	if devNoPassthrough {
+		log.Printf("nodehived: *** DEV NO-PASSTHROUGH MODE — NOT FOR PRODUCTION *** (NODEHIVE_DEV_NO_PASSTHROUGH=1)")
+	}
+
 	var authRevoked atomic.Bool
 	deps := pipeline.Deps{
 		Virt: vs, Net: nm, Probe: pr, J: j, Cfg: cfg,
-		ImageOK:        sync.IsOK,
-		ImagePath:      sync.Path,
-		DiskFree:       func() (float64, error) { f, _, err := disk.Usage(cfg.StateDir); return f, err },
-		NVRAMSource:    "/usr/share/OVMF/OVMF_VARS_4M.fd",
-		PortBlockStart: id.PortBlockStart,
-		PortBlockSize:  id.PortBlockSize,
+		ImageOK:          sync.IsOK,
+		ImagePath:        sync.Path,
+		DiskFree:         func() (float64, error) { f, _, err := disk.Usage(cfg.StateDir); return f, err },
+		NVRAMSource:      "/usr/share/OVMF/OVMF_VARS_4M.fd",
+		PortBlockStart:   id.PortBlockStart,
+		PortBlockSize:    id.PortBlockSize,
+		DevNoPassthrough: devNoPassthrough,
+	}
+
+	// Verify configured images at EVERY startup. The in-memory OK set is lost on
+	// restart, so without this images_ok stays empty until the hourly tick and
+	// CREATE preconditions (ImageOK) fail after an agent restart.
+	if err := sync.Sync(ctx, cfg.Images); err != nil {
+		log.Printf("nodehived: imagesync at startup: %v", err)
 	}
 
 	drift := &heartbeat.Drift{}

@@ -51,6 +51,17 @@ func (c *Checker) Check(ctx context.Context, cfg config.Config) []string {
 				errs = append(errs, fmt.Sprintf("gpu %s: bound to %s, want vfio-pci", dev, filepath.Base(target)))
 			}
 		}
+		// Supplied vBIOS (B3): qemu (unprivileged) must be able to read it at start.
+		if g.ROMFile != "" {
+			rp := c.path(g.ROMFile)
+			if fi, err := os.Stat(rp); err != nil {
+				errs = append(errs, fmt.Sprintf("gpu %s: rom_file %s: %s", g.PCIAddress, g.ROMFile, firstLine(err.Error())))
+			} else if fi.IsDir() || fi.Size() == 0 {
+				errs = append(errs, fmt.Sprintf("gpu %s: rom_file %s: not a non-empty file", g.PCIAddress, g.ROMFile))
+			} else if fi.Mode().Perm()&0o004 == 0 {
+				errs = append(errs, fmt.Sprintf("gpu %s: rom_file %s: not world-readable (qemu runs unprivileged)", g.PCIAddress, g.ROMFile))
+			}
+		}
 	}
 
 	// 2. IOMMU active.
@@ -91,6 +102,33 @@ func (c *Checker) Check(ctx context.Context, cfg config.Config) []string {
 			errs = append(errs, fmt.Sprintf("images[%d]: incomplete spec", i))
 		}
 	}
+
+	// 8. AppArmor/sVirt confinement for qemu (H2): kernel AppArmor on, and libvirt
+	// not explicitly disabling sVirt. Ubuntu's default (commented) security_driver
+	// is apparmor, so a missing/commented line is fine — only an active "none" (or
+	// a driver list omitting apparmor) is a failure.
+	if b, err := os.ReadFile(c.path("/sys/module/apparmor/parameters/enabled")); err != nil || strings.TrimSpace(string(b)) != "Y" {
+		errs = append(errs, "apparmor: not enabled in the kernel (H2)")
+	}
+	if b, err := os.ReadFile(c.path("/etc/libvirt/qemu.conf")); err == nil {
+		for _, ln := range strings.Split(string(b), "\n") {
+			t := strings.TrimSpace(ln)
+			if !strings.HasPrefix(t, "security_driver") || !strings.Contains(t, "=") {
+				continue
+			}
+			if strings.Contains(t, `"none"`) {
+				errs = append(errs, "libvirt: security_driver is none - sVirt disabled (H2)")
+			} else if !strings.Contains(t, "apparmor") {
+				errs = append(errs, "libvirt: security_driver set without apparmor (H2)")
+			}
+		}
+	}
+
+	// 9. Host auto-updates enabled (H9): unattended-upgrades configured on.
+	if b, err := os.ReadFile(c.path("/etc/apt/apt.conf.d/20auto-upgrades")); err != nil || !strings.Contains(string(b), `Unattended-Upgrade "1"`) {
+		errs = append(errs, "unattended-upgrades: not enabled (H9)")
+	}
+
 	return errs
 }
 

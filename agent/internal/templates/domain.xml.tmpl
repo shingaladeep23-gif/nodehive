@@ -17,10 +17,17 @@
   <on_crash>destroy</on_crash>
   <devices>
     <disk type='file' device='disk'>
-      <driver name='qemu' type='qcow2' cache='none' io='native' discard='unmap' error_policy='enospc'/>
+      <driver name='qemu' type='qcow2' cache='none' io='native' discard='unmap' error_policy='enospace'/>
       <source file='{{.DiskPath}}'/>
       <target dev='vda' bus='virtio'/>
     </disk>
+{{- if .DataDiskPath}}
+    <disk type='file' device='disk'>
+      <driver name='qemu' type='qcow2' cache='none' io='native' discard='unmap' error_policy='enospace'/>
+      <source file='{{.DataDiskPath}}'/>
+      <target dev='vdb' bus='virtio'/>
+    </disk>
+{{- end}}
     <disk type='file' device='cdrom'>
       <driver name='qemu' type='raw'/>
       <source file='{{.SeedPath}}'/>
@@ -37,7 +44,11 @@
     <hostdev mode='subsystem' type='pci' managed='no'>
       <source><address domain='0x{{.GPUDomain}}' bus='0x{{.GPUBus}}' slot='0x{{.GPUSlot}}' function='0x{{.GPUFunction}}'/></source>
       <address type='pci' domain='0x0000' bus='0x05' slot='0x00' function='0x0' multifunction='on'/>
+{{- if .GPUROMFile}}
+      <rom bar='on' file='{{.GPUROMFile}}'/>
+{{- else}}
       <rom bar='off'/>
+{{- end}}
     </hostdev>
     <hostdev mode='subsystem' type='pci' managed='no'>
       <source><address domain='0x{{.AudioDomain}}' bus='0x{{.AudioBus}}' slot='0x{{.AudioSlot}}' function='0x{{.AudioFunction}}'/></source>

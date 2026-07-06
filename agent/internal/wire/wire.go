@@ -86,6 +86,11 @@ type CreatePayload struct {
 	VCPUs         int    `json:"vcpus"`
 	RAMMB         int    `json:"ram_mb"`
 	DiskGB        int    `json:"disk_gb"`
+	// DataDiskGB, when > 0, attaches a separate data volume (vdb) the renter
+	// LUKS-encrypts with their own passphrase over SSH. 0 = no data volume
+	// (backward-compatible: the domain renders exactly as before). The host only
+	// ever stores ciphertext on this volume.
+	DataDiskGB int `json:"data_disk_gb,omitempty"`
 }
 
 type DeletePayload struct {

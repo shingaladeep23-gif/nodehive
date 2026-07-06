@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	pathpkg "path"
 
 	"gopkg.in/yaml.v3"
 )
@@ -22,6 +23,10 @@ type GPUSpec struct {
 	AudioPCIAddress string `yaml:"audio_pci_address"`
 	Model           string `yaml:"model"`
 	VRAMMB          int    `yaml:"vram_mb"`
+	// ROMFile is the optional path to an extracted vBIOS handed to the guest as
+	// <rom file>. Required for dGPUs whose ROM is not device-readable (laptop
+	// GPUs; B3 found the FX705DD GTX 1050 returns I/O error on the ROM BAR).
+	ROMFile string `yaml:"rom_file"`
 }
 
 type Config struct {
@@ -57,6 +62,9 @@ func Load(path string) (Config, error) {
 	for i, g := range c.GPUs {
 		if g.PCIAddress == "" {
 			return Config{}, fmt.Errorf("config: gpus[%d]: pci_address is required", i)
+		}
+		if g.ROMFile != "" && !pathpkg.IsAbs(g.ROMFile) {
+			return Config{}, fmt.Errorf("config: gpus[%d]: rom_file must be an absolute path, got %q", i, g.ROMFile)
 		}
 	}
 	for i, im := range c.Images {

@@ -3,7 +3,8 @@ table inet nodehive_base {
     type filter hook input priority filter; policy accept;
     iifname "virbr0" udp dport 67 accept                              # DHCP to dnsmasq
     iifname "virbr0" meta l4proto { tcp, udp } th dport 53 accept     # DNS to dnsmasq
-    iifname "virbr0" counter drop                                     # H4: nothing else on host
+    iifname "virbr0" ct state established,related accept              # replies to host-initiated flows (agent SSH-ready probe); H4 intact
+    iifname "virbr0" counter drop                                     # H4: no guest-initiated access to host services
     iifname "wg0" ct state established,related accept                 # R-21 host wg0 drop
     iifname "wg0" counter drop                                        #   (DNATed flows are forward-path)
   }

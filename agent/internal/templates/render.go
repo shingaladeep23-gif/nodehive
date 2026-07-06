@@ -59,9 +59,19 @@ type DomainParams struct {
 	SeedPath   string
 	NVRAMPath  string
 	MAC        string
+	// DataDiskPath, when set, attaches a second disk at vdb. It is the renter's
+	// data volume, which the guest LUKS-encrypts with a passphrase the renter
+	// supplies over SSH (the host stores only ciphertext). Empty = no data disk
+	// (byte-identical to the pre-feature domain).
+	DataDiskPath string
 	// Empty GPUPCIAddress renders a non-GPU domain (TE-1 fallback / test rig).
 	GPUPCIAddress   string
 	AudioPCIAddress string
+	// GPUROMFile, when set, exposes an extracted vBIOS to the guest via
+	// <rom bar='on' file='…'/> on the GPU function (the audio function keeps
+	// rom bar off). Empty preserves the prior <rom bar='off'/> behavior.
+	// Mandatory for GPUs whose ROM is not device-readable (laptop dGPUs; B3).
+	GPUROMFile string
 }
 
 type domainCtx struct {
@@ -81,11 +91,15 @@ func splitPCI(addr string) (dom, bus, slot, fn string, err error) {
 
 // RenderDomainXML renders the §2.6 canonical domain: q35/OVMF (secure boot
 // off), memoryBacking locked, host-passthrough, acpi+apic only, both GPU
-// functions managed='no' on one multifunction guest slot, rom bar off, video
-// none, nwfilter clean-traffic (R-23), error_policy='enospc' (R-24), seed
+// functions managed='no' on one multifunction guest slot, GPU rom bar off (or a
+// supplied vBIOS via GPUROMFile) + audio rom bar off, video
+// none, nwfilter clean-traffic (R-23), error_policy='enospace' (R-24), seed
 // SATA cdrom readonly, boot hd only, serial pty, destroy/restart/destroy.
 func RenderDomainXML(p DomainParams) ([]byte, error) {
 	c := domainCtx{DomainParams: p, DomainName: "nh-" + p.InstanceID}
+	if p.GPUROMFile != "" && p.GPUPCIAddress == "" {
+		return nil, fmt.Errorf("gpu rom file %q configured without a gpu", p.GPUROMFile)
+	}
 	if p.GPUPCIAddress != "" {
 		var err error
 		if c.GPUDomain, c.GPUBus, c.GPUSlot, c.GPUFunction, err = splitPCI(p.GPUPCIAddress); err != nil {

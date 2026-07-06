@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -66,6 +67,31 @@ func TestHappyDownloadVerifyRename(t *testing.T) {
 	}
 	if !s.IsOK("g-v1.qcow2") {
 		t.Fatal("IsOK false after sync")
+	}
+}
+
+// TestImageWorldReadable guards the unprivileged-QEMU fix: the golden image is
+// the read-only backing file and must be 0644 (libvirt-qemu reads it directly
+// because chattr +i prevents libvirt from chowning it). POSIX-only.
+func TestImageWorldReadable(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("POSIX permissions only")
+	}
+	content := []byte("golden image bytes")
+	var sawRange bool
+	srv := server(t, content, &sawRange)
+	defer srv.Close()
+	s := &Syncer{Dir: t.TempDir()}
+	spec := config.ImageSpec{Filename: "g-v1.qcow2", SHA256: sha(content), URL: srv.URL}
+	if err := s.Sync(context.Background(), []config.ImageSpec{spec}); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(filepath.Join(s.Dir, "g-v1.qcow2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o644 {
+		t.Fatalf("golden image must be 0644 (readable by unprivileged qemu), got %o", fi.Mode().Perm())
 	}
 }
 

@@ -20,8 +20,10 @@ Usage: install-host.sh [options]
   --enrollment-token TOKEN   nh_enroll_ token (required)
   --host-wg-ip IP            this host's WG IP, e.g. 10.77.0.10 (required)
   --gateway-pubkey KEY       gateway WireGuard public key (required)
-  --gpu SPEC                 repeatable: pci_address,audio_pci_address,model,vram_mb
+  --gpu SPEC                 repeatable: pci_address,audio_pci_address,model,vram_mb[,rom_file]
                              e.g. --gpu "0000:01:00.0,0000:01:00.1,RTX 3080,10240"
+                             rom_file (optional, absolute) supplies an extracted vBIOS for
+                             dGPUs whose ROM is not device-readable (laptop GPUs; B3)
                              (omit to be prompted interactively)
   --image SPEC               repeatable: filename,sha256,url (golden image entries for agent.yaml)
 USAGE
@@ -65,7 +67,8 @@ if [[ ${#GPU_SPECS[@]} -eq 0 ]]; then
     read -r -p "  audio function PCI address (e.g. 0000:01:00.1): " g_audio
     read -r -p "  model (e.g. RTX 3080): " g_model
     read -r -p "  VRAM MB (e.g. 10240): " g_vram
-    GPU_SPECS+=("${g_pci},${g_audio},${g_model},${g_vram}")
+    read -r -p "  vBIOS rom_file abs path (optional, empty for none): " g_rom
+    GPU_SPECS+=("${g_pci},${g_audio},${g_model},${g_vram},${g_rom}")
   done
 fi
 [[ ${#GPU_SPECS[@]} -gt 0 ]] || fail "at least one GPU must be configured"
@@ -78,14 +81,16 @@ norm_pci() {  # accept 01:00.0 or 0000:01:00.0
   echo "$a"
 }
 
-GPU_PCIS=() GPU_AUDIOS=() GPU_MODELS=() GPU_VRAMS=()
+GPU_PCIS=() GPU_AUDIOS=() GPU_MODELS=() GPU_VRAMS=() GPU_ROMS=()
 for spec in "${GPU_SPECS[@]}"; do
-  IFS=',' read -r s_pci s_audio s_model s_vram <<<"$spec"
+  IFS=',' read -r s_pci s_audio s_model s_vram s_rom <<<"$spec"
   GPU_PCIS+=("$(norm_pci "$s_pci")")
   GPU_AUDIOS+=("$(norm_pci "$s_audio")")
   GPU_MODELS+=("$s_model")
   [[ "$s_vram" =~ ^[0-9]+$ ]] || fail "vram_mb must be an integer in: $spec"
   GPU_VRAMS+=("$s_vram")
+  [[ -z "$s_rom" || "$s_rom" == /* ]] || fail "rom_file must be an absolute path in: $spec"
+  GPU_ROMS+=("$s_rom")
 done
 
 # ---- packages (libvirt stack + tooling; idempotent) --------------------------
@@ -93,7 +98,8 @@ info "Installing host packages (libvirt stack, nftables, wireguard)..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
 apt-get install -y -q qemu-kvm libvirt-daemon-system libvirt-clients virtinst \
-  ovmf cloud-image-utils nftables wireguard-tools qemu-utils
+  ovmf cloud-image-utils nftables wireguard-tools qemu-utils dnsmasq-utils \
+  apparmor unattended-upgrades
 
 # ---- HARD GATE 1: IOMMU active + clean groups (H1; no ACS override EVER) -----
 info "Gate 1: IOMMU groups..."
@@ -132,6 +138,20 @@ info "Gate 3: virt-host-validate..."
 if ! virt-host-validate qemu; then
   fail "virt-host-validate reported failures (see above)."
 fi
+
+# ---- HARD GATE 4: AppArmor / sVirt confinement for qemu (H2) ------------------
+info "Gate 4: AppArmor/sVirt..."
+[[ "$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null)" == "Y" ]] \
+  || fail "AppArmor is not enabled in the kernel. Remove 'apparmor=0' from the kernel cmdline and reboot. HOST DISQUALIFIED (H2)."
+[[ -e /etc/apparmor.d/abstractions/libvirt-qemu ]] \
+  || fail "libvirt AppArmor integration missing (no libvirt-qemu abstraction). Reinstall libvirt-daemon-system. (H2)"
+# Ubuntu's default (commented) security_driver = apparmor. Fail ONLY on an active
+# line that disables it ("none") or sets a driver list without apparmor.
+if sd="$(grep -E '^[[:space:]]*security_driver[[:space:]]*=' /etc/libvirt/qemu.conf 2>/dev/null)"; then
+  echo "$sd" | grep -q '"none"' && fail "libvirt security_driver is set to \"none\" -- sVirt disabled. HOST DISQUALIFIED (H2)."
+  echo "$sd" | grep -q 'apparmor' || fail "libvirt security_driver set but omits apparmor: ${sd} (H2)."
+fi
+info "  AppArmor enabled + libvirt sVirt active: OK"
 
 # ---- Agent binary: verify CI sha256, install, record (R-37) -------------------
 info "Verifying agent binary sha256 (R-37)..."
@@ -210,6 +230,17 @@ else
   virsh net-start default
 fi
 
+# ---- Host auto-updates: unattended-upgrades (H9) -----------------------------
+# Security patches land unattended on the HOST (the guest golden image
+# deliberately does the opposite). Deterministic config, then enable the service.
+info "Enabling unattended-upgrades (H9)..."
+cat > /etc/apt/apt.conf.d/20auto-upgrades <<'EOF'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+EOF
+systemctl enable --now unattended-upgrades >/dev/null 2>&1 || true
+info "  unattended-upgrades enabled"
+
 # ---- agent.yaml from template (founder-entered gpus[]) -------------------------
 info "Writing $NODEHIVE_ETC/agent.yaml..."
 images_block=""
@@ -230,6 +261,7 @@ for i in "${!GPU_PCIS[@]}"; do
   gpus_block+="    audio_pci_address: \"${GPU_AUDIOS[$i]}\""$'\n'
   gpus_block+="    model: \"${GPU_MODELS[$i]}\""$'\n'
   gpus_block+="    vram_mb: ${GPU_VRAMS[$i]}"$'\n'
+  [[ -n "${GPU_ROMS[$i]}" ]] && gpus_block+="    rom_file: \"${GPU_ROMS[$i]}\""$'\n'
 done
 gpus_block="${gpus_block%$'\n'}"
 tmp_yaml="$(mktemp)"
@@ -248,7 +280,10 @@ install -m 0600 "$tmp_yaml" "$NODEHIVE_ETC/agent.yaml"
 rm -f "$tmp_yaml"
 
 # ---- state dir + systemd unit ---------------------------------------------------
+# 0711: traversable (not listable) so unprivileged libvirt-qemu can reach per-VM
+# disks under instances/<id>/ and the golden image under images/ (H2).
 mkdir -p /var/lib/nodehive
+chmod 0711 /var/lib/nodehive
 install -m 0644 "$SCRIPT_DIR/../systemd/nodehived.service" /etc/systemd/system/nodehived.service
 systemctl daemon-reload
 systemctl enable nodehived >/dev/null

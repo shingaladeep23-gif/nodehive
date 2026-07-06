@@ -76,18 +76,77 @@ func (s *Shim) DomIfAddr(ctx context.Context, name string) (string, error) {
 }
 
 // NetUpdateDHCPHost adds/deletes the static reservation (--live --config).
+// virsh net-update command names are add-last (append) and delete — there is NO
+// "delete-last". Delete matches by MAC when ip is empty (the DELETE pipeline may
+// not know the IP).
 func (s *Shim) NetUpdateDHCPHost(ctx context.Context, op, mac, ip string) error {
-	if op != "add" && op != "delete" {
+	var command, xml string
+	switch op {
+	case "add":
+		command = "add-last"
+		xml = fmt.Sprintf(`<host mac='%s' ip='%s'/>`, mac, ip)
+	case "delete":
+		command = "delete"
+		if ip == "" {
+			xml = fmt.Sprintf(`<host mac='%s'/>`, mac)
+		} else {
+			xml = fmt.Sprintf(`<host mac='%s' ip='%s'/>`, mac, ip)
+		}
+	default:
 		return fmt.Errorf("bad net-update op %q", op)
 	}
-	xml := fmt.Sprintf(`<host mac='%s' ip='%s'/>`, mac, ip)
-	_, _, err := s.Run(ctx, "virsh", "net-update", "default", op+"-last", "ip-dhcp-host", xml, "--live", "--config")
+	_, _, err := s.Run(ctx, "virsh", "net-update", "default", command, "ip-dhcp-host", xml, "--live", "--config")
 	return err
+}
+
+// ReleaseStaleLease frees any active DHCP lease on `ip` held by a MAC other
+// than keepMAC. When a GPU slot is reused (delete + recreate within the libvirt
+// DHCP lease window), the prior instance's lease lingers on the reserved IP and
+// dnsmasq hands the new VM a dynamic IP instead — which then trips the R-23
+// domifaddr check. Best-effort: errors are non-fatal (no stale lease = no-op).
+func (s *Shim) ReleaseStaleLease(ctx context.Context, ip, keepMAC string) error {
+	out, _, err := s.Run(ctx, "virsh", "net-dhcp-leases", "default")
+	if err != nil {
+		return nil
+	}
+	for _, mac := range staleLeaseMACs(out, ip, keepMAC) {
+		_, _, _ = s.Run(ctx, "dhcp_release", "virbr0", ip, mac) // dnsmasq-utils
+	}
+	return nil
+}
+
+// staleLeaseMACs parses `virsh net-dhcp-leases` output and returns the MACs
+// currently leasing `ip` that are NOT keepMAC. Pure (testable).
+func staleLeaseMACs(leases, ip, keepMAC string) []string {
+	var out []string
+	for _, line := range strings.Split(leases, "\n") {
+		var mac, leaseIP string
+		for _, tok := range strings.Fields(line) {
+			if len(tok) == 17 && strings.Count(tok, ":") == 5 {
+				mac = tok
+			}
+			if tok == ip || strings.HasPrefix(tok, ip+"/") {
+				leaseIP = ip
+			}
+		}
+		if leaseIP == ip && mac != "" && !strings.EqualFold(mac, keepMAC) {
+			out = append(out, mac)
+		}
+	}
+	return out
 }
 
 func (s *Shim) QemuImgOverlay(ctx context.Context, backing, dst string, sizeGB int) error {
 	_, _, err := s.Run(ctx, "qemu-img", "create", "-f", "qcow2", "-b", backing, "-F", "qcow2",
 		dst, fmt.Sprintf("%dG", sizeGB))
+	return err
+}
+
+// QemuImgCreate makes a blank standalone qcow2 (no backing file) — the renter's
+// data volume. Its contents are opaque to the host: the guest LUKS-encrypts it
+// with a renter-supplied passphrase, so the host only ever stores ciphertext.
+func (s *Shim) QemuImgCreate(ctx context.Context, dst string, sizeGB int) error {
+	_, _, err := s.Run(ctx, "qemu-img", "create", "-f", "qcow2", dst, fmt.Sprintf("%dG", sizeGB))
 	return err
 }
 

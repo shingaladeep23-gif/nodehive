@@ -70,8 +70,10 @@ func (v *fakeVirt) Reset(ctx context.Context, n string) error { return nil }
 func (v *fakeVirt) NetUpdateDHCPHost(ctx context.Context, op, mac, ip string) error {
 	return errors.New("no matching reservation") // tolerated by delete body
 }
-func (v *fakeVirt) QemuImgOverlay(ctx context.Context, b, d string, s int) error { return nil }
-func (v *fakeVirt) CloudLocalds(ctx context.Context, s, u, m string) error       { return nil }
+func (v *fakeVirt) ReleaseStaleLease(ctx context.Context, ip, keepMAC string) error { return nil }
+func (v *fakeVirt) QemuImgOverlay(ctx context.Context, b, d string, s int) error    { return nil }
+func (v *fakeVirt) QemuImgCreate(ctx context.Context, d string, s int) error        { return nil }
+func (v *fakeVirt) CloudLocalds(ctx context.Context, s, u, m string) error          { return nil }
 
 type fakeNet struct{ sets [][]netshim.Rule }
 
@@ -206,6 +208,36 @@ func TestVMUnreachableDrift(t *testing.T) {
 	drift := rec.Pass(context.Background(), expected, time.Now())
 	if !hasKindFor(drift, "vm-unreachable", uuidA) {
 		t.Fatalf("missing vm-unreachable: %v", drift)
+	}
+}
+
+// TestNeighborSurvivesChurn — R-32's "single test that would otherwise let a
+// broken V1 ship": churning one instance must not disturb the survivor's domain
+// or its DNAT rule across the atomic nft rebuild.
+func TestNeighborSurvivesChurn(t *testing.T) {
+	v := &fakeVirt{domains: map[string]string{
+		"nh-" + uuidA: "running",
+		"nh-" + uuidB: "running",
+	}}
+	rec, n, _ := newRec(t, v)
+	expA := wire.ExpectedInstance{InstanceID: uuidA, State: "RUNNING", SSHPort: 20000, GPUPCIAddress: "0000:01:00.0"}
+	expB := wire.ExpectedInstance{InstanceID: uuidB, State: "RUNNING", SSHPort: 20001, GPUPCIAddress: "0000:01:00.0"}
+
+	// Pass 1: both expected + running.
+	rec.Pass(context.Background(), []wire.ExpectedInstance{expA, expB}, time.Now())
+	if v.domains["nh-"+uuidA] != "running" || v.domains["nh-"+uuidB] != "running" {
+		t.Fatalf("both must be running after pass 1: %v", v.domains)
+	}
+
+	// Pass 2: churn B (no longer expected). The survivor A must be untouched and
+	// its DNAT rule must persist through the atomic rebuild.
+	rec.Pass(context.Background(), []wire.ExpectedInstance{expA}, time.Now())
+	if v.domains["nh-"+uuidA] != "running" {
+		t.Fatalf("survivor A must stay running through B's churn: %v", v.domains)
+	}
+	last := n.sets[len(n.sets)-1]
+	if len(last) != 1 || last[0].SSHPort != 20000 {
+		t.Fatalf("survivor A's DNAT (port 20000) must persist the atomic rebuild; got %v", last)
 	}
 }
 

@@ -44,6 +44,38 @@ gpus:
 	}
 }
 
+// rom_file (B3): an absolute path parses onto the GPUSpec; a relative path is a
+// hard load failure (libvirt needs an absolute path; the agent cwd is undefined).
+func TestLoadROMFile(t *testing.T) {
+	p := write(t, `
+control_plane_url: https://api.nodehive.io
+gpus:
+  - pci_address: "0000:01:00.0"
+    audio_pci_address: "0000:01:00.1"
+    model: GTX 1050
+    rom_file: /var/lib/nodehive/vbios/host.rom
+`)
+	cfg, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.GPUs[0].ROMFile; got != "/var/lib/nodehive/vbios/host.rom" {
+		t.Fatalf("rom_file not parsed: %q", got)
+	}
+}
+
+func TestLoadRejectsRelativeROMFile(t *testing.T) {
+	p := write(t, `
+control_plane_url: https://api.nodehive.io
+gpus:
+  - pci_address: "0000:01:00.0"
+    rom_file: vbios/host.rom
+`)
+	if _, err := Load(p); err == nil {
+		t.Fatal("relative rom_file must hard-fail config load")
+	}
+}
+
 // A shape block (or any unknown key) is a HARD load failure — shapes arrive
 // only in CREATE_VM (D6).
 func TestLoadRejectsShapeBlock(t *testing.T) {

@@ -29,7 +29,9 @@ type Virt interface {
 	UndefineNVRAM(ctx context.Context, name string) error
 	Reset(ctx context.Context, name string) error
 	NetUpdateDHCPHost(ctx context.Context, op, mac, ip string) error
+	ReleaseStaleLease(ctx context.Context, ip, keepMAC string) error
 	QemuImgOverlay(ctx context.Context, backing, dst string, sizeGB int) error
+	QemuImgCreate(ctx context.Context, dst string, sizeGB int) error
 	CloudLocalds(ctx context.Context, seedISO, userData, metaData string) error
 }
 
@@ -67,6 +69,14 @@ type Deps struct {
 	PortBlockSize  int
 	// SSHDeadline overrides the 180 s probe budget in tests.
 	SSHDeadline time.Duration
+	// DevNoPassthrough is the ONLY dev-mode lever (Windows Development Host
+	// Mode, NODEHIVE_DEV_NO_PASSTHROUGH). Zero value = production: the
+	// allocated GPU is rendered as a <hostdev>. When true the CREATE pipeline
+	// still derives the per-instance reserved IP from the GPU slot, but renders
+	// a NON-GPU domain (the path templates already supports). This lets the
+	// real agent run on a Linux box with no passthrough-capable GPU (WSL2).
+	// NEVER set in production builds. Tested in TestCreateDevNoPassthrough.
+	DevNoPassthrough bool
 }
 
 func (d Deps) sshDeadline() time.Duration {
@@ -180,12 +190,21 @@ func Create(ctx context.Context, d Deps, commandID string, p wire.CreatePayload)
 
 	ws := d.workspace(p.VMName)
 	diskPath := filepath.Join(ws, "disk.qcow2")
+	dataDiskPath := filepath.Join(ws, "data.qcow2") // only created when DataDiskGB > 0
 	seedPath := filepath.Join(ws, "seed.iso")
 	nvramPath := filepath.Join(ws, "nvram.fd")
 	xmlPath := filepath.Join(ws, "domain.xml")
 
-	// Step 2: workspace.
-	if err := step("workspace", func() error { return os.MkdirAll(ws, 0o700) }); err != nil {
+	// Step 2: workspace. 0711 (traversable, not listable) so the UNPRIVILEGED
+	// libvirt-qemu process (H2) can reach the per-VM disk/seed/nvram; libvirt's
+	// dynamic ownership chowns the files themselves. 0700 broke `virsh start`
+	// with "Permission denied" on real (non-root-qemu) hosts.
+	if err := step("workspace", func() error {
+		if err := os.MkdirAll(ws, 0o711); err != nil {
+			return err
+		}
+		return os.Chmod(ws, 0o711) // guarantee 0711 regardless of the agent's umask
+	}); err != nil {
 		return wire.CreateDetail{}, err
 	}
 	// Step 3: overlay (D4 — golden never written).
@@ -193,6 +212,18 @@ func Create(ctx context.Context, d Deps, commandID string, p wire.CreatePayload)
 		return d.Virt.QemuImgOverlay(ctx, d.ImagePath(p.ImageVersion), diskPath, p.DiskGB)
 	}); err != nil {
 		return wire.CreateDetail{}, err
+	}
+	// Step 3b: data-volume (optional). A blank standalone qcow2 attached at vdb
+	// that the renter LUKS-encrypts from inside the guest with their own
+	// passphrase (delivered over SSH, never through the host). The host stores
+	// only ciphertext. Absent when DataDiskGB == 0 (domain renders as before).
+	// Cleaned up with the workspace by the delete body — no separate teardown.
+	if p.DataDiskGB > 0 {
+		if err := step("data-volume", func() error {
+			return d.Virt.QemuImgCreate(ctx, dataDiskPath, p.DataDiskGB)
+		}); err != nil {
+			return wire.CreateDetail{}, err
+		}
 	}
 	// Step 4: seed (3 variables only; H8 re-checked inside RenderSeed).
 	if err := step("seed", func() error {
@@ -218,24 +249,42 @@ func Create(ctx context.Context, d Deps, commandID string, p wire.CreatePayload)
 	}
 	// Step 6: dhcp-reservation (deterministic MAC -> reserved IP; never lease-sniffing, R-22).
 	if err := step("dhcp-reservation", func() error {
-		return d.Virt.NetUpdateDHCPHost(ctx, "add", mac, vmIP)
+		if err := d.Virt.NetUpdateDHCPHost(ctx, "add", mac, vmIP); err != nil {
+			return err
+		}
+		// Free a prior instance's lingering lease on this reserved IP (same GPU
+		// slot reused within the DHCP lease window) so the new VM gets vmIP and
+		// not a dynamic IP (which would trip the R-23 domifaddr check).
+		return d.Virt.ReleaseStaleLease(ctx, vmIP, mac)
 	}); err != nil {
 		return wire.CreateDetail{}, err
 	}
 	// Step 7: define + autostart (R-34) + start.
 	if err := step("define-start", func() error {
-		var audio string
-		if p.GPUPCIAddress != "" {
+		// DEV-ONLY: render a non-GPU domain when DevNoPassthrough is set; the IP
+		// above is already derived from the GPU slot, so instances stay
+		// distinct. Production (zero value) renders the allocated hostdev.
+		gpuForRender := p.GPUPCIAddress
+		if d.DevNoPassthrough {
+			gpuForRender = ""
+		}
+		var audio, romFile string
+		if gpuForRender != "" {
 			for _, g := range d.Cfg.GPUs {
-				if g.PCIAddress == p.GPUPCIAddress {
+				if g.PCIAddress == gpuForRender {
 					audio = g.AudioPCIAddress
+					romFile = g.ROMFile
 				}
 			}
 		}
+		dataForRender := ""
+		if p.DataDiskGB > 0 {
+			dataForRender = dataDiskPath
+		}
 		xml, rerr := templates.RenderDomainXML(templates.DomainParams{
 			InstanceID: p.VMName, VCPUs: p.VCPUs, RAMMB: p.RAMMB,
-			DiskPath: diskPath, SeedPath: seedPath, NVRAMPath: nvramPath, MAC: mac,
-			GPUPCIAddress: p.GPUPCIAddress, AudioPCIAddress: audio,
+			DiskPath: diskPath, DataDiskPath: dataForRender, SeedPath: seedPath, NVRAMPath: nvramPath, MAC: mac,
+			GPUPCIAddress: gpuForRender, AudioPCIAddress: audio, GPUROMFile: romFile,
 		})
 		if rerr != nil {
 			return rerr

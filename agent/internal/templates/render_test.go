@@ -102,7 +102,7 @@ func TestRenderDomainXML(t *testing.T) {
 		"machine='q35'",
 		"<memoryBacking><locked/>",
 		"mode='host-passthrough'",
-		"error_policy='enospc'",               // R-24
+		"error_policy='enospace'",             // R-24 (libvirt enum value; 'enospc' is invalid)
 		"<filterref filter='clean-traffic'/>", // R-23
 		"<model type='none'/>",                // video none
 		"managed='no'",                        // hostdev contract
@@ -115,6 +115,10 @@ func TestRenderDomainXML(t *testing.T) {
 			t.Errorf("domain.xml missing %q", want)
 		}
 	}
+	// Preserve prior behavior: no rom_file -> GPU keeps <rom bar='off'/>, never bar='on'.
+	if strings.Contains(s, "rom bar='on'") {
+		t.Errorf("GPU domain without a rom file must keep <rom bar='off'/>, not bar='on':\n%s", s)
+	}
 	// No GPU -> no hostdev (TE-1 non-passthrough fallback).
 	xml2, err := RenderDomainXML(DomainParams{
 		InstanceID: uuid, VCPUs: 2, RAMMB: 3072,
@@ -125,5 +129,76 @@ func TestRenderDomainXML(t *testing.T) {
 	}
 	if strings.Contains(string(xml2), "hostdev") {
 		t.Fatal("non-GPU domain must not contain hostdevs")
+	}
+}
+
+// B3: a laptop dGPU whose ROM is not device-readable needs an extracted vBIOS
+// supplied to the guest. The GPU function gets <rom bar='on' file=…>; the audio
+// function keeps rom bar off (it has no vBIOS).
+func TestRenderDomainXMLROMFile(t *testing.T) {
+	const rom = "/var/lib/nodehive/vbios/host.rom"
+	xml, err := RenderDomainXML(DomainParams{
+		InstanceID: uuid, VCPUs: 4, RAMMB: 4096,
+		DiskPath: "d", SeedPath: "s", NVRAMPath: "n", MAC: "52:54:00:67:89:ab",
+		GPUPCIAddress: "0000:01:00.0", AudioPCIAddress: "0000:01:00.1",
+		GPUROMFile: rom,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(xml)
+	if !strings.Contains(s, "<rom bar='on' file='"+rom+"'/>") {
+		t.Errorf("GPU hostdev missing the supplied vBIOS rom file:\n%s", s)
+	}
+	// Exactly one <rom bar='off'/> remains — the audio function only.
+	if got := strings.Count(s, "<rom bar='off'/>"); got != 1 {
+		t.Errorf("expected exactly one <rom bar='off'/> (audio only), got %d:\n%s", got, s)
+	}
+}
+
+// Data volume: when DataDiskPath is set, a second virtio disk is attached at vdb
+// (the renter's LUKS-encrypted volume). When empty, the domain is byte-identical
+// to the pre-feature single-disk domain — the feature must be zero-risk when off.
+func TestRenderDomainXMLDataVolume(t *testing.T) {
+	base := DomainParams{
+		InstanceID: uuid, VCPUs: 2, RAMMB: 3072,
+		DiskPath: "/inst/disk.qcow2", SeedPath: "/inst/seed.iso",
+		NVRAMPath: "/inst/nvram.fd", MAC: "52:54:00:00:00:01",
+	}
+	off, err := RenderDomainXML(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(off), "vdb") || strings.Contains(string(off), "data.qcow2") {
+		t.Fatalf("data volume must be absent when DataDiskPath is empty:\n%s", off)
+	}
+
+	withData := base
+	withData.DataDiskPath = "/inst/data.qcow2"
+	on, err := RenderDomainXML(withData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(on)
+	if !strings.Contains(s, "<source file='/inst/data.qcow2'/>") {
+		t.Fatalf("data volume source missing:\n%s", s)
+	}
+	if !strings.Contains(s, "<target dev='vdb' bus='virtio'/>") {
+		t.Fatalf("data volume must attach at vdb virtio:\n%s", s)
+	}
+	// The root disk (vda) must still be present and singular.
+	if got := strings.Count(s, "bus='virtio'"); got != 2 {
+		t.Fatalf("expected exactly 2 virtio disks (vda + vdb), got %d:\n%s", got, s)
+	}
+}
+
+// Validation: a rom file without a GPU is a configuration error, not a silent no-op.
+func TestRenderDomainXMLROMFileRequiresGPU(t *testing.T) {
+	if _, err := RenderDomainXML(DomainParams{
+		InstanceID: uuid, VCPUs: 2, RAMMB: 2048,
+		DiskPath: "d", SeedPath: "s", NVRAMPath: "n", MAC: "52:54:00:00:00:01",
+		GPUROMFile: "/some/vbios.rom",
+	}); err == nil {
+		t.Fatal("rom file without a gpu must be rejected")
 	}
 }

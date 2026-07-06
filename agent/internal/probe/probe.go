@@ -5,6 +5,8 @@ package probe
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"net"
 	"strings"
@@ -101,18 +103,35 @@ func (p *Prober) Keyscan(ctx context.Context, vmIP string) []string {
 	if err != nil || strings.TrimSpace(out) == "" {
 		return nil
 	}
-	// Hash each scanned key line into the OpenSSH SHA256:<b64> form via
-	// ssh-keygen; fall back to nil on any failure (non-fatal by contract).
-	fps, _, err := p.Run(ctx, "ssh-keygen", "-lf", "/dev/stdin", out)
-	if err != nil {
-		return nil
-	}
+	return FingerprintsFromKeyscan(out)
+}
+
+// FingerprintsFromKeyscan parses `ssh-keyscan` output into OpenSSH SHA256
+// fingerprints (`SHA256:<base64(sha256(key blob))>`, no padding) — computed in
+// Go so there is no dependency on feeding `ssh-keygen` via stdin (the original
+// bug: ssh-keygen -lf /dev/stdin was never given the keys, so R-28 fingerprints
+// were always empty). Deduplicated, comment/blank lines skipped.
+func FingerprintsFromKeyscan(out string) []string {
 	var result []string
-	for _, line := range strings.Split(fps, "\n") {
-		for _, f := range strings.Fields(line) {
-			if strings.HasPrefix(f, "SHA256:") {
-				result = append(result, f)
-			}
+	seen := map[string]bool{}
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Fields(line) // <host> <keytype> <base64-blob>
+		if len(fields) < 3 {
+			continue
+		}
+		blob, err := base64.StdEncoding.DecodeString(fields[2])
+		if err != nil {
+			continue
+		}
+		sum := sha256.Sum256(blob)
+		fp := "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:])
+		if !seen[fp] {
+			seen[fp] = true
+			result = append(result, fp)
 		}
 	}
 	return result
