@@ -1,6 +1,8 @@
 # NodeHive — PRD v2 (Market-Ready Product Requirements)
 
-Date: 2026-07-06. Owner: CTO (drafted for founder ratification). Status: **PROPOSED — additive layer**.
+Date: 2026-07-06. Owner: CTO. Status: **RATIFIED (founder, 2026-07-06 — PM_DECISIONS R-40..R-44)**.
+Δ1–Δ10 binding for GA; Q1–Q4 confirmed as recommended; Q5 = India entity (Stripe Connect
+withdrawn, see HOST-5); Q6 = parallel tracks, Phase-1 priority.
 
 **Precedence.** Truth chain: `UNIFIED_DESIGN.md` (frozen V1 spine: wire contract, FSM, two-nft-table
 isolation, honesty posture) → `PM_DECISIONS.md` → `execution/marketplace-security-resilience.md`
@@ -91,10 +93,13 @@ R-numbered requirements are MUST for market-ready (GA) unless marked (SHOULD)/(L
   laptops sleep — the product must model it rather than treat every disappearance as an incident.
 - **HOST-4** Earnings: dashboard/app shows accrued earnings per instance-hour, pending payout,
   payout history. (Reverses the V1 "no earnings endpoint" cut — Δ6.)
-- **HOST-5** Payouts via **Stripe Connect Express** (KYC/identity delegated to Stripe — this also
-  IS the marketplace KYC mechanism for self-serve hosts, replacing founder-call KYC at scale).
-  Weekly payout cycle; payout hold on attestation failure or abuse investigation (answers Q3:
-  **quarantine + payout hold first, de-list on confirmation**).
+- **HOST-5 (amended per R-42, India entity)** Payouts: rails selection is an open Phase-4 task —
+  candidates RazorpayX payouts (domestic hosts), Wise Business (international hosts), and a
+  merchant-of-record (e.g. Paddle) for renter billing; Stripe Connect Express is withdrawn (India
+  is not a supported Connect platform country). Host KYC therefore needs its own mechanism (rail
+  KYC where available, else document-verification service). Weekly payout cycle; payout hold on
+  attestation failure or abuse investigation (Q3: **quarantine + payout hold first, de-list on
+  confirmation** — confirmed R-41).
 - **HOST-6** Attestation + reputation: agent signs a measured config (binary sha, nft tables
   present, isolation flags) in the heartbeat; control plane scores uptime, churn, gate results,
   attestation continuity. Reputation gates Trusted-tier membership and placement ranking.
@@ -168,16 +173,16 @@ Windows *guests* · permissionless supply (KYC always) · GPU sharing/slicing (w
   availability windows, dynamic catalog, trust & safety.
 - **Phase 5 — GA hardening.** Pen test, auto-update, status page, multi-admin, scale drills.
 
-## 10. Open questions for founder (carried + new)
+## 10. Founder questions — RESOLVED 2026-07-06 (PM_DECISIONS R-40..R-44)
 
-- Q1–Q4 from the addendum: Q1 answered *tiered* (REN-3), Q3 answered *quarantine+hold* (HOST-5) —
-  **confirm both**; Q2 default cadence 30 min — confirm; Q4 Trusted tier at launch = attested
-  consumer hosts only — confirm.
-- **Q5 (new):** GA payment rails — Stripe billing + Connect assumed; confirm entity/country setup
-  supports Connect Express payouts to target host geographies.
-- **Q6 (new):** does Phase 1 (curated Linux launch) ship before Phase 3 begins, or in parallel?
-  Plan assumes **parallel tracks with Phase 1 having priority on founder time** (hardware +
-  accounts are the Phase 1 critical path, not engineering).
+- **Q1–Q4: confirmed as recommended** (R-41): tiered escrow; 30-min default cadence, tunable
+  10–120, storage billed; quarantine + payout hold; Trusted tier = attested consumer hosts.
+- **Q5: India entity** (R-42): Stripe Connect withdrawn; payout/billing rails are an open Phase-4
+  selection (RazorpayX / Wise / merchant-of-record candidates); entity registration joins the
+  founder blocker list.
+- **Q6: parallel tracks, Phase-1 priority on founder time** (R-43).
+- **New open item (R-44):** GitHub branch protection needs a paid plan on the private repo;
+  compensating control = CI on push-to-main until resolved.
 
 ## Δ register (every deviation from the prior chain, one line each)
 

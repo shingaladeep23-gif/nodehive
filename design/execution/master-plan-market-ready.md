@@ -124,8 +124,9 @@ gateway, passes its gate, and survives the chaos subset.
   prepaid credits + spend caps; unreachable-window credits computed by code (R-25 SQL as audit);
   dashboard billing page. Feature-flagged shadow-billing first (compute, don't charge) for ≥ 2
   weeks against manual invoices.
-- **4.2 [M] Payouts (HOST-5).** Stripe Connect Express onboarding in-app (= scalable host KYC),
-  weekly payout job from the same metering, payout hold wired to attestation/abuse states.
+- **4.2 [M] Payouts (HOST-5, amended R-42).** Rails selection first (RazorpayX / Wise /
+  merchant-of-record — India entity; Stripe Connect withdrawn), then in-app onboarding + host KYC
+  mechanism, weekly payout job from the same metering, payout hold wired to attestation/abuse states.
 - **4.3 [M] Earnings surface (HOST-4/Δ6).** `/v1/hosts/:id/earnings` + app/dashboard panels.
 - **4.4 [M] Availability windows (HOST-3/Δ5).** Schema (`hosts.availability`), scheduler filter
   (outside-window = DRAINING-equivalent), app toggle/schedule UI, checkpoint-cadence tightening
@@ -178,6 +179,6 @@ both the moment hardware exists; everything else is buildable now.
 | GeForce-DDA fails (laptop supply) | narrow Windows supply to desktop/pro profiles; laptops become Linux-dual-boot docs play; copy stays honest |
 | TE-1b fails on FX705DD | launch via TE-2 curated host (1B.5 already required) |
 | Founder-time starvation (1B is all founder) | 1A/2/3.2 are agent-parallelizable; hold weekly founder-ops batch |
-| Stripe Connect geography gaps (Q5) | confirm in Phase 0; fallback manual payouts until resolved (caps fleet size, not launch) |
+| Payment rails for India entity (Q5 RESOLVED — R-42: Stripe Connect withdrawn) | Phase-4 rails selection: RazorpayX / Wise / merchant-of-record; shadow-billing metering is rails-agnostic; manual payouts until selected (caps fleet size, not launch) |
 | Checkpoint egress cost on home uplinks | cadence pricing (Q2) + per-class caps; measured in 2.6 before promising |
 | Consumer-fleet updates break hosts | staged rollout + shadow-swap rollback (3.6/5.5); `images_ok`-style version gating exists |

@@ -20,8 +20,10 @@ jobs:
         run: go vet ./...
       - name: unit tests
         run: go test ./controlplane/... ./mockhived/... ./agent/...
-      - name: agent cross-compile (linux target — the only ship target)
+      - name: agent cross-compile (linux ship target)
         run: GOOS=linux GOARCH=amd64 go build ./agent/cmd/nodehived
+      - name: windows cross-compile (M4A: gpudetect live layer, hostcheck, hostapp)
+        run: GOOS=windows GOARCH=amd64 go build ./agent/... ./agent/cmd/nodehive-hostcheck ./agent/cmd/nodehive-hostapp
 
   migrations-and-te0:
     runs-on: ubuntu-latest

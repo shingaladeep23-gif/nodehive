@@ -217,6 +217,47 @@ Amend: docs-lead.md (advisories folded in), qa-lead.md (regression row).
 - Storage R2 usage compliant with "no distributed storage" lock (ops assets only).
 - FAILED-state port release paired with agent PORT_CONFLICT guard: confirmed safe (FI ask).
 
+### H. PRD v2 ratification (founder, 2026-07-06)
+
+**R-40 — PRD_V2 Δ register RATIFIED (Δ1–Δ10).**
+RULING: all ten deltas (dashboard billing/checkpoint panels, encryption default-ON at GA, dynamic
+instance catalog, OpenAPI at GA, host availability windows, earnings endpoint+UI, agent
+auto-update, billing automation with credits-by-code, public status page, multi-admin roles)
+become binding requirements for the market-ready (GA) product. The V1 curated-Linux launch keeps
+the original UNIFIED §7 OUT list unchanged. PRD_V2 status flips PROPOSED → RATIFIED.
+Amend: PRD_V2.md (status), master-plan-market-ready.md (no change — already assumed).
+
+**R-41 — Security/resilience policy answers Q1–Q4 CONFIRMED.**
+RULING: Q1 tiered key escrow (escrow default for resume-enabled instances, zero-knowledge
+otherwise); Q2 checkpoint cadence default 30 min, renter-tunable 10–120 min, snapshot storage
+billed; Q3 failed attestation → quarantine + payout hold, de-list on confirmation; Q4 Trusted
+tier at launch = attested consumer hosts only (no special-hardware gate).
+Amend: marketplace-security-resilience.md §8 (answers recorded), PRD_V2.md REN-3/REN-4/HOST-5/REN-7.
+
+**R-42 — Payments geography: INDIA entity (Q5).**
+RULING: the business entity is India-based. Consequence (researched 2026-07-06): Stripe is
+invite-only in India, requires a registered business, settles INR with always-automatic payouts,
+and India is not a normal Connect platform country — the PRD_V2 HOST-5 Stripe-Connect-Express
+assumption is WITHDRAWN. Payout rails for hosts and billing rails for international renters are an
+OPEN Phase-4 selection: candidates are RazorpayX payouts (domestic hosts), Wise Business (
+international hosts), and a merchant-of-record (e.g. Paddle) for renter billing; host KYC no
+longer rides Stripe Connect onboarding and needs its own mechanism. Shadow-billing metering
+(master plan 4.1) is rails-agnostic and proceeds unchanged. Registering the Indian business
+entity joins the founder blocker list.
+Amend: PRD_V2.md HOST-5/BIZ-1/Q5, master-plan risk table.
+
+**R-43 — Track sequencing: PARALLEL with Phase-1 priority (Q6).**
+RULING: Phases 1A (dashboard/site), 2 (Track S), and 3.2 (M4A-1 agent core) run concurrently;
+founder time (accounts, hardware, curation, legal) is allocated to Phase 1 first. Phase 1 launch
+is not gated on Phases 2–3.
+Amend: master-plan-market-ready.md (Q6 resolved as assumed).
+
+**R-44 — Branch protection deferred to founder-ops (recorded gap).**
+RULING: GitHub branch protection/rulesets on the private repo require a paid plan (verified
+2026-07-06; classic protection and rulesets both 403 on free/private). Options: GitHub Pro
+(~$4/mo, fits the $35 ceiling) or org migration. Until then the §2.11 "branch protection" control
+is OPEN; CI on push-to-main is the compensating control. Joins founder blocker list item 4.
+
 ---
 
 ## 2. DEPENDENCY MAP (producer → consumer: artifact)

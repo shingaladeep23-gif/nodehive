@@ -228,7 +228,9 @@ is the highest-security-value piece, needs no GPU, and is provable in the existi
 
 ---
 
-## 8. Open questions for founder
+## 8. Open questions for founder — ANSWERED 2026-07-06 (PM_DECISIONS R-41/R-42): Q1 tiered
+escrow · Q2 30-min default cadence, tunable, storage billed · Q3 quarantine + payout hold ·
+Q4 attested consumer hosts only. Original questions retained below for rationale.
 
 - **Q1 — key-wrapping tradeoff:** platform-zero-knowledge (renter material required to decrypt →
   strongest T4 story, but **unattended auto-resume can't decrypt without the renter**) vs.
