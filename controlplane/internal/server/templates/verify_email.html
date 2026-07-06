@@ -1,0 +1,10 @@
+{{define "content"}}
+<h1>Email verification</h1>
+{{if .Data.Verified}}
+<div class="banner ok">Your email address is verified. You can now add SSH keys and create instances.</div>
+<p><a href="/instances">Go to your instances</a></p>
+{{else}}
+<div class="banner err">This verification link is invalid or has expired (links are valid for 24 hours).</div>
+<p>Sign in and check your account, or email <a href="mailto:hello@nodehive.io">hello@nodehive.io</a> for help.</p>
+{{end}}
+{{end}}

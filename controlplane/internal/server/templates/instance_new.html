@@ -1,0 +1,34 @@
+{{define "content"}}
+<h1>Create instance</h1>
+{{if not .EmailVerified}}
+<p class="banner warn">Verify your email address before creating an instance.</p>
+{{else if not .Data.Keys}}
+<p class="banner warn">Add an <a href="/ssh-keys">SSH key</a> first — it is how you will access the instance.</p>
+{{else}}
+{{range .Data.Types}}
+<article>
+  <header><strong>{{.GPUModel}}</strong> · <code>{{.ID}}</code></header>
+  <p>{{.VCPUs}} vCPU · {{.RAMGB}} GB RAM · {{.DiskGB}} GB NVMe</p>
+  <p><strong>${{printf "%.2f" .PriceUSDHour}}/hr</strong> ·
+     {{if gt .Available 0}}{{.Available}} available now{{else}}no capacity right now — requests fail after 10 minutes if none frees up{{end}}</p>
+</article>
+{{end}}
+<form action="/v1/instances" data-api-form data-redirect="/instances/{id}">
+  <label>Name <input type="text" name="name" pattern="[a-z0-9-]{0,63}" placeholder="my-training-box">
+    <small>Optional. Lowercase letters, digits, dashes.</small></label>
+  <label>SSH key
+    <select name="ssh_key_id" required>
+      {{range .Data.Keys}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+    </select>
+  </label>
+  <label>
+    <input type="checkbox" name="_disclosure" required>
+    I understand that a skilled host could inspect a running VM — I will not run data I cannot tolerate exposed.
+  </label>
+  <!-- copy-ok:durability-negation -->
+  <p class="muted">Your instance disk is NOT backed up. Everything on it is gone when the instance is destroyed.</p>
+  <p class="form-error" role="alert"></p>
+  <button type="submit">Create instance</button>
+</form>
+{{end}}
+{{end}}

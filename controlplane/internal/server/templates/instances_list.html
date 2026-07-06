@@ -1,0 +1,23 @@
+{{define "content"}}
+<h1>Instances</h1>
+<p><a href="/instances/new" role="button">Create instance</a></p>
+{{if .Data.Rows}}
+<table>
+  <thead><tr><th>Name</th><th>State</th><th>Type</th><th>SSH port</th><th>Created</th></tr></thead>
+  <tbody>
+  {{range .Data.Rows}}
+  <tr>
+    <td><a href="/instances/{{.ID}}">{{if .Name}}{{.Name}}{{else}}<span class="muted">{{.ShortID}}</span>{{end}}</a></td>
+    <td><span class="badge state-{{.State}}">{{.State}}</span>
+        {{if .ShowUnreachable}}<span class="badge unreachable">UNREACHABLE</span>{{end}}</td>
+    <td>{{.Type}}</td>
+    <td>{{if .SSHPort}}{{.SSHPort}}{{else}}<span class="muted">—</span>{{end}}</td>
+    <td>{{.Age}} ago</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="muted">No instances yet. New instances are usually ready in under 5 minutes.</p>
+{{end}}
+{{end}}

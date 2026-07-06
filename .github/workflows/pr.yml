@@ -57,5 +57,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: copy registry grep (skeleton; surfaces added as they land)
+      - name: copy registry grep self-test
         run: bash docs/registry/check-copy.sh --self-test
+      - name: copy registry grep (dashboard templates + public surfaces)
+        run: bash docs/registry/check-copy.sh

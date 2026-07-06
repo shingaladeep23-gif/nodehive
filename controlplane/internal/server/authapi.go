@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/mail"
@@ -82,8 +83,36 @@ func (s *Server) sendVerification(r *http.Request, accountID, email string) erro
 	if err != nil {
 		return err
 	}
-	link := s.cfg.BaseURL + "/v1/auth/verify-email?token=" + url.QueryEscape(tok)
+	// The dashboard page consumes the token and renders the outcome; the /v1
+	// endpoint stays for API parity (§2.1 contract).
+	link := s.cfg.BaseURL + "/verify-email?token=" + url.QueryEscape(tok)
 	return s.mail.SendVerification(r.Context(), email, link)
+}
+
+// verifyEmailToken consumes the single-use token; ok=false means invalid or
+// expired. Shared by the /v1 JSON endpoint and the /verify-email page.
+func (s *Server) verifyEmailToken(ctx context.Context, tok string) (bool, error) {
+	h := auth.HashToken(tok)
+	tx, err := s.st.Pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	var accountID string
+	err = tx.QueryRow(ctx,
+		`DELETE FROM email_verifications WHERE token_hash=$1 AND expires_at > now() RETURNING account_id::text`, h).
+		Scan(&accountID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if _, err := tx.Exec(ctx,
+		`UPDATE accounts SET email_verified_at = COALESCE(email_verified_at, now()), updated_at = now() WHERE id=$1`, accountID); err != nil {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
 }
 
 // GET /v1/auth/verify-email?token= — single-use token (24 h) sets email_verified_at.
@@ -93,32 +122,13 @@ func (s *Server) handleVerifyEmail(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteErr(w, http.StatusUnprocessableEntity, httpx.CodeInvalidRequest, "missing token")
 		return
 	}
-	h := auth.HashToken(tok)
-	tx, err := s.st.Pool.Begin(r.Context())
+	ok, err := s.verifyEmailToken(r.Context(), tok)
 	if err != nil {
 		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
 		return
 	}
-	defer tx.Rollback(r.Context()) //nolint:errcheck
-	var accountID string
-	err = tx.QueryRow(r.Context(),
-		`DELETE FROM email_verifications WHERE token_hash=$1 AND expires_at > now() RETURNING account_id::text`, h).
-		Scan(&accountID)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if !ok {
 		httpx.WriteErr(w, http.StatusUnauthorized, httpx.CodeUnauthorized, "invalid or expired verification token")
-		return
-	}
-	if err != nil {
-		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
-		return
-	}
-	if _, err := tx.Exec(r.Context(),
-		`UPDATE accounts SET email_verified_at = COALESCE(email_verified_at, now()), updated_at = now() WHERE id=$1`, accountID); err != nil {
-		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
-		return
-	}
-	if err := tx.Commit(r.Context()); err != nil {
-		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "verified"})

@@ -1,0 +1,58 @@
+{{define "content"}}
+<h1>{{if .Data.Name}}{{.Data.Name}}{{else}}{{.Data.ShortID}}{{end}}</h1>
+<p>
+  <span class="badge state-{{.Data.State}}">{{.Data.State}}</span>
+  {{if .Data.ShowUnreachable}}<span class="badge unreachable">UNREACHABLE</span>{{end}}
+  <span class="muted">{{.Data.Type}} · created {{.Data.Age}} ago</span>
+</p>
+
+{{if .Data.ShowUnreachable}}
+<div class="banner warn">The host of this instance is currently unreachable. Your VM and disk are untouched;
+unreachable hours are credited on your weekly statement.</div>
+{{end}}
+{{if .Data.ErrorMessage}}
+<div class="banner err">{{.Data.ErrorMessage}}</div>
+{{end}}
+{{if .Data.Transitional}}
+<p class="muted">Working… this page refreshes itself. New instances are usually ready in under 5 minutes.</p>
+{{end}}
+
+{{if .Data.SSHCommand}}
+<h2>Connect</h2>
+<p><code class="cmd" id="ssh-cmd">{{.Data.SSHCommand}}</code>
+   <a href="#" role="button" class="secondary" data-copy="#ssh-cmd">copy</a></p>
+<p class="muted">Long sessions: add <code>-o ServerAliveInterval=30</code> to your ssh command.</p>
+
+<h3>Host key fingerprints</h3>
+{{if .Data.Fingerprints}}
+<p>Verify one of these fingerprints when ssh asks on first connect:</p>
+<ul class="fingerprints">{{range .Data.Fingerprints}}<li>{{.}}</li>{{end}}</ul>
+{{else}}
+<p class="muted">Fingerprints were not captured for this instance — verify via <a href="mailto:hello@nodehive.io">hello@nodehive.io</a> before trusting the first connection.</p>
+{{end}}
+{{end}}
+
+{{if .Data.CanReboot}}
+<h2>Force reboot</h2>
+<p class="muted">VM unresponsive? Try <code>sudo reboot</code> inside the VM first. Force reboot is a hard power cycle.</p>
+<form action="/v1/instances/{{.Data.ID}}/reboot" data-api-form data-redirect="/instances/{{.Data.ID}}?flash=reboot">
+  <p class="form-error" role="alert"></p>
+  <button type="submit" class="secondary">Force reboot</button>
+</form>
+{{end}}
+
+{{if .Data.CanDelete}}
+<h2>Delete</h2>
+<div class="danger-zone">
+  <!-- copy-ok:durability-negation -->
+  <p>This permanently destroys the instance and its disk. The disk is NOT backed up.</p>
+  <form action="/v1/instances/{{.Data.ID}}" data-api-form data-method="DELETE" data-redirect="/instances">
+    <label>Type <strong>{{.Data.ConfirmWord}}</strong> to confirm
+      <input type="text" name="_confirm" data-confirm-input data-confirm-expected="{{.Data.ConfirmWord}}" autocomplete="off">
+    </label>
+    <p class="form-error" role="alert"></p>
+    <button type="submit" disabled>Delete instance</button>
+  </form>
+</div>
+{{end}}
+{{end}}

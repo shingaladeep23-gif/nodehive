@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -38,11 +37,7 @@ func bringUp(t *testing.T) *rig {
 		t.Fatalf("signup: %d", s)
 	}
 	r.accountID = acc.ID
-	link := e.mail.LastLink()
-	if link == "" {
-		t.Fatal("no verification mail captured")
-	}
-	e.do("GET", link[strings.Index(link, "/v1/"):], nil, nil, "")
+	e.verifyLastEmail()
 	if s := e.do("POST", "/v1/ssh-keys", map[string]string{"name": "main", "public_key": validKey}, nil, ""); s != 201 {
 		t.Fatalf("add key: %d", s)
 	}

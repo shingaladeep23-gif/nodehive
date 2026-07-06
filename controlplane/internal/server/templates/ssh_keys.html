@@ -1,0 +1,31 @@
+{{define "content"}}
+<h1>SSH keys</h1>
+{{if .Data.Rows}}
+<table>
+  <thead><tr><th>Name</th><th>Fingerprint</th><th>Added</th><th></th></tr></thead>
+  <tbody>
+  {{range .Data.Rows}}
+  <tr>
+    <td>{{.Name}}</td>
+    <td><span class="muted">{{.Fingerprint}}</span></td>
+    <td>{{.Age}} ago</td>
+    <td><form action="/v1/ssh-keys/{{.ID}}" data-api-form data-method="DELETE" data-redirect="/ssh-keys">
+        <button type="submit" class="secondary">Delete</button><p class="form-error" role="alert"></p></form></td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="muted">No SSH keys yet.</p>
+{{end}}
+<p class="muted">Deleting a key never affects existing instances (each instance keeps its own copy of the key text). Up to 5 keys per account.</p>
+
+<h2>Add a key</h2>
+<form action="/v1/ssh-keys" data-api-form data-redirect="/ssh-keys">
+  <label>Name <input type="text" name="name" required placeholder="laptop"></label>
+  <label>Public key <textarea name="public_key" required rows="3" placeholder="ssh-ed25519 AAAA… you@host"></textarea>
+    <small>One line: ssh-ed25519, ecdsa, or ssh-rsa.</small></label>
+  <p class="form-error" role="alert"></p>
+  <button type="submit">Add key</button>
+</form>
+{{end}}

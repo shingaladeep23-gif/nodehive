@@ -27,11 +27,7 @@ func adminWithHost(t *testing.T) (e *env, hostID, enrollToken string) {
 	if s := e.do("POST", "/v1/auth/signup", map[string]string{"email": "enroll@e2e.test", "password": "a-very-long-password"}, &acc, ""); s != 201 {
 		t.Fatalf("signup: %d", s)
 	}
-	link := e.mail.LastLink()
-	if link == "" {
-		t.Fatal("no verification mail")
-	}
-	e.do("GET", link[strings.Index(link, "/v1/"):], nil, nil, "")
+	e.verifyLastEmail()
 	e.sql(`UPDATE accounts SET is_admin=true WHERE id=$1`, acc.ID)
 	var hr struct {
 		HostID          string `json:"host_id"`

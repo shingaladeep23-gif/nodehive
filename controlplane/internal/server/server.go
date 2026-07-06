@@ -5,6 +5,7 @@ package server
 
 import (
 	"context"
+	"io/fs"
 	"net/http"
 	"time"
 
@@ -71,6 +72,20 @@ func New(cfg Config, st *store.Store, mail mailer.Mailer, sched Nudger) http.Han
 	mux.HandleFunc("GET /v1/admin/hosts", s.requireAdmin(s.handleAdminListHosts))
 	mux.HandleFunc("PATCH /v1/admin/hosts/{id}", s.requireAdmin(s.handleAdminPatchHost))
 	mux.HandleFunc("POST /v1/admin/hosts/{id}/revoke-token", s.requireAdmin(s.handleAdminRevokeToken))
+
+	// Dashboard pages (§2.8) — same origin (R-29), session-cookie-scoped.
+	mux.HandleFunc("GET /{$}", s.handlePageRoot)
+	mux.HandleFunc("GET /signin", s.handlePageSignin)
+	mux.HandleFunc("GET /signup", s.handlePageSignup)
+	mux.HandleFunc("GET /verify-email", s.handlePageVerifyEmail)
+	mux.HandleFunc("GET /instances", s.requirePageCustomer(s.handlePageInstances))
+	mux.HandleFunc("GET /instances/new", s.requirePageCustomer(s.handlePageInstanceNew))
+	mux.HandleFunc("GET /instances/{id}", s.requirePageCustomer(s.handlePageInstanceDetail))
+	mux.HandleFunc("GET /ssh-keys", s.requirePageCustomer(s.handlePageSSHKeys))
+	mux.HandleFunc("GET /api-keys", s.requirePageCustomer(s.handlePageAPIKeys))
+	mux.HandleFunc("GET /admin/hosts", s.requirePageAdmin(s.handlePageAdminHosts))
+	staticSub, _ := fs.Sub(staticFS, "static")
+	mux.Handle("GET /static/", http.StripPrefix("/static/", cacheStatic(http.FileServerFS(staticSub))))
 
 	// Agent (per-host bearer; token IS the host identity).
 	mux.HandleFunc("POST /agent/register", s.handleAgentRegister)

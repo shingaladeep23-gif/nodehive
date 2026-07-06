@@ -1,0 +1,11 @@
+{{define "content"}}
+<h1>Create your account</h1>
+<form action="/v1/auth/signup" data-api-form data-redirect="/instances">
+  <label>Email <input type="email" name="email" required autocomplete="email"></label>
+  <label>Password <input type="password" name="password" required minlength="10" autocomplete="new-password">
+    <small>At least 10 characters.</small></label>
+  <p class="form-error" role="alert"></p>
+  <button type="submit">Sign up</button>
+</form>
+<p class="muted">Already have an account? <a href="/signin">Sign in</a>.</p>
+{{end}}

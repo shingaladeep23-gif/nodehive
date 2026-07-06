@@ -1,0 +1,33 @@
+{{define "content"}}
+<h1>API keys</h1>
+<div id="token-reveal" class="banner ok token-reveal" hidden>
+  <p><strong>Your new API key — copy it now, it is shown only once:</strong></p>
+  <p><code></code></p>
+</div>
+{{if .Data.Rows}}
+<table>
+  <thead><tr><th>Name</th><th>Created</th><th>Last used</th><th></th></tr></thead>
+  <tbody>
+  {{range .Data.Rows}}
+  <tr>
+    <td>{{.Name}}</td>
+    <td>{{.Age}} ago</td>
+    <td>{{if .LastUsed}}{{.LastUsed}} ago{{else}}<span class="muted">never</span>{{end}}</td>
+    <td><form action="/v1/api-keys/{{.ID}}" data-api-form data-method="DELETE" data-redirect="/api-keys">
+        <button type="submit" class="secondary">Revoke</button><p class="form-error" role="alert"></p></form></td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="muted">No API keys yet.</p>
+{{end}}
+
+<h2>Create a key</h2>
+<form action="/v1/api-keys" data-api-form data-token-field="token">
+  <label>Name <input type="text" name="name" required placeholder="ci"></label>
+  <p class="form-error" role="alert"></p>
+  <button type="submit">Create key</button>
+</form>
+<p class="muted">Use it as <code>Authorization: Bearer &lt;key&gt;</code> against <code>/v1</code>.</p>
+{{end}}

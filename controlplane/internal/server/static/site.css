@@ -1,0 +1,60 @@
+/* NodeHive dashboard chrome on top of classless Pico (the one framework, §2.8).
+   State badges + small layout helpers only — no component system, no SPA. */
+
+nav.nh-nav ul {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  list-style: none;
+  padding: 0;
+}
+nav.nh-nav .brand { font-weight: 700; }
+nav.nh-nav { margin-bottom: 1.5rem; }
+
+.badge {
+  display: inline-block;
+  padding: 0.1rem 0.55rem;
+  border-radius: 0.75rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.badge.state-RUNNING { background: #1a7f37; color: #fff; }
+.badge.state-REQUESTED,
+.badge.state-SCHEDULED,
+.badge.state-PROVISIONING,
+.badge.state-DELETING { background: #9a6700; color: #fff; }
+.badge.state-FAILED { background: #cf222e; color: #fff; }
+.badge.state-DESTROYED { background: #6e7781; color: #fff; }
+.badge.unreachable { background: #cf222e; color: #fff; }
+.badge.host-ONLINE { background: #1a7f37; color: #fff; }
+.badge.host-OFFLINE { background: #cf222e; color: #fff; }
+.badge.host-DRAINING { background: #9a6700; color: #fff; }
+.badge.host-ENROLLING { background: #0969da; color: #fff; }
+.badge.host-RETIRED { background: #6e7781; color: #fff; }
+
+.banner {
+  padding: 0.6rem 1rem;
+  border-radius: 0.4rem;
+  margin-bottom: 1rem;
+  border: 1px solid transparent;
+}
+.banner.ok { background: rgba(26, 127, 55, 0.12); border-color: #1a7f37; }
+.banner.warn { background: rgba(154, 103, 0, 0.12); border-color: #9a6700; }
+.banner.err { background: rgba(207, 34, 46, 0.12); border-color: #cf222e; }
+
+.form-error { color: #cf222e; min-height: 1.2rem; }
+
+code.cmd {
+  display: inline-block;
+  padding: 0.4rem 0.6rem;
+  user-select: all;
+}
+
+.fingerprints li { font-family: monospace; font-size: 0.85rem; }
+
+table td, table th { vertical-align: top; }
+.muted { color: var(--pico-muted-color, #6e7781); font-size: 0.85rem; }
+.danger-zone { border: 1px solid #cf222e; border-radius: 0.4rem; padding: 1rem; }
+.token-reveal { word-break: break-all; }
+details.hostrow { margin-bottom: 0.4rem; }

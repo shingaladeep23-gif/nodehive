@@ -96,6 +96,24 @@ func migrationsDir(t *testing.T) string {
 	return ""
 }
 
+// verifyLastEmail consumes the captured verification link. The emailed link
+// targets the dashboard page (/verify-email); the token is extracted and
+// presented to the strict /v1 endpoint so a bad token still fails the test.
+func (e *env) verifyLastEmail() {
+	e.t.Helper()
+	link := e.mail.LastLink()
+	if link == "" {
+		e.t.Fatal("no verification mail captured")
+	}
+	i := strings.Index(link, "token=")
+	if i < 0 {
+		e.t.Fatalf("verification link has no token: %q", link)
+	}
+	if s := e.do("GET", "/v1/auth/verify-email?"+link[i:], nil, nil, ""); s != 200 {
+		e.t.Fatalf("verify-email: %d", s)
+	}
+}
+
 // do issues a JSON request with the session jar; bearer overrides cookie auth.
 func (e *env) do(method, path string, body any, out any, bearer string) int {
 	e.t.Helper()
@@ -177,15 +195,7 @@ func TestSprint1EndToEnd(t *testing.T) {
 		if s := e.do("POST", "/v1/ssh-keys", map[string]string{"public_key": validKey}, nil, ""); s != 403 {
 			t.Fatalf("pre-verify key add must be 403 email_unverified: %d", s)
 		}
-		link := e.mail.LastLink()
-		if link == "" {
-			t.Fatal("no verification mail captured")
-		}
-		// The captured link targets BaseURL (unset in tests) — hit the path on ts.
-		path := link[strings.Index(link, "/v1/"):]
-		if s := e.do("GET", path, nil, nil, ""); s != 200 {
-			t.Fatalf("verify-email: %d", s)
-		}
+		e.verifyLastEmail()
 		// H8: invalid key corpus (single representative; full corpus is unit-tested).
 		if s := e.do("POST", "/v1/ssh-keys", map[string]string{"public_key": "-----BEGIN OPENSSH PRIVATE KEY-----"}, nil, ""); s != 422 {
 			t.Fatalf("private-key paste must be 422: %d", s)

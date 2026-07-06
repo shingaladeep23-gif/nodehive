@@ -48,7 +48,7 @@ if [ "${1:-}" = "--self-test" ]; then
   exit 0
 fi
 
-[ $# -eq 0 ] && set -- ../../site ../../docs/docs ../../dashboard
+[ $# -eq 0 ] && set -- ../../site ../../docs/docs ../../controlplane/internal/server/templates
 existing=()
 for p in "$@"; do [ -e "$p" ] && existing+=("$p"); done
 [ ${#existing[@]} -eq 0 ] && { echo "no surfaces yet; clean"; exit 0; }
