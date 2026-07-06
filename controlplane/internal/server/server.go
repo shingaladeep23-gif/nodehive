@@ -80,6 +80,10 @@ func New(cfg Config, st *store.Store, mail mailer.Mailer, sched Nudger) http.Han
 
 	var h http.Handler = mux
 	h = s.limits.Middleware("/v1/auth/", h)
+	// Throttle the unauthenticated enrollment edge (WS-4): a real agent registers
+	// once, so a generous per-IP cap blocks enroll-token spraying without
+	// affecting authenticated /agent/heartbeat|commands (exact prefix).
+	h = httpx.NewRateLimiter(20, time.Minute).Middleware("/agent/register", h)
 	h = httpx.LogRequests(h)
 	h = httpx.Recover(h)
 	return h

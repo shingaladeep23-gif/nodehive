@@ -12,6 +12,8 @@ import (
 
 type Mailer interface {
 	SendVerification(ctx context.Context, email, link string) error
+	// SendAlert is the founder-alert seam (R-16 R3 / R-36) used by the alerter.
+	SendAlert(ctx context.Context, subject, body string) error
 }
 
 // LogMailer appends outbound mail to a file (and stderr) — the TE-0 artifact seam.
@@ -20,10 +22,9 @@ type LogMailer struct {
 	mu   sync.Mutex
 }
 
-func (m *LogMailer) SendVerification(_ context.Context, email, link string) error {
+func (m *LogMailer) write(line string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	line := fmt.Sprintf("MAIL verification to=%s link=%s\n", email, link)
 	if m.Path != "" {
 		f, err := os.OpenFile(m.Path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 		if err != nil {
@@ -38,11 +39,21 @@ func (m *LogMailer) SendVerification(_ context.Context, email, link string) erro
 	return nil
 }
 
+func (m *LogMailer) SendVerification(_ context.Context, email, link string) error {
+	return m.write(fmt.Sprintf("MAIL verification to=%s link=%s\n", email, link))
+}
+
+func (m *LogMailer) SendAlert(_ context.Context, subject, body string) error {
+	return m.write(fmt.Sprintf("MAIL alert subject=%q body=%q\n", subject, body))
+}
+
 // Capture stores sent mail in memory for tests.
 type Capture struct {
-	mu    sync.Mutex
-	Sent  []string // links
-	Addrs []string
+	mu          sync.Mutex
+	Sent        []string // verification links
+	Addrs       []string
+	Alerts      []string // alert subjects
+	AlertBodies []string
 }
 
 func (c *Capture) SendVerification(_ context.Context, email, link string) error {
@@ -51,6 +62,21 @@ func (c *Capture) SendVerification(_ context.Context, email, link string) error 
 	c.Sent = append(c.Sent, link)
 	c.Addrs = append(c.Addrs, email)
 	return nil
+}
+
+func (c *Capture) SendAlert(_ context.Context, subject, body string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.Alerts = append(c.Alerts, subject)
+	c.AlertBodies = append(c.AlertBodies, body)
+	return nil
+}
+
+// AlertCount returns how many alerts were captured (test helper).
+func (c *Capture) AlertCount() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.Alerts)
 }
 
 func (c *Capture) LastLink() string {

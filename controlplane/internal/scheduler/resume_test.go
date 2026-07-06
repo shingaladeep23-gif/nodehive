@@ -1,0 +1,150 @@
+package scheduler
+
+import (
+	"context"
+	"os"
+	"testing"
+	"time"
+
+	"nodehive/controlplane/internal/store"
+)
+
+// Compatibility-aware placement (Track S #3). PlaceResume must land a checkpointed
+// instance only on a host that still holds the origin image (same instance_type ⇒
+// same GPU model, same image ⇒ same driver/CUDA), and must stamp the origin image
+// rather than CURRENT. The normal-create path must be unaffected. Requires
+// DATABASE_URL (scratch DB; resets schema).
+
+func rsetup(t *testing.T) (*store.Store, *Scheduler) {
+	t.Helper()
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		t.Skip("DATABASE_URL not set; skipping scheduler resume tests")
+	}
+	ctx := context.Background()
+	st, err := store.Open(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if _, err := st.Pool.Exec(ctx, `DROP SCHEMA public CASCADE; CREATE SCHEMA public`); err != nil {
+		t.Fatalf("reset schema: %v", err)
+	}
+	if err := st.Migrate(ctx, "../../../migrations"); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	t.Cleanup(func() { st.Pool.Close() })
+	return st, New(st, time.Second)
+}
+
+func rex(t *testing.T, st *store.Store, sql string, args ...any) {
+	t.Helper()
+	if _, err := st.Pool.Exec(context.Background(), sql, args...); err != nil {
+		t.Fatalf("exec %q: %v", sql, err)
+	}
+}
+
+func rstr(t *testing.T, st *store.Store, sql string, args ...any) string {
+	t.Helper()
+	var s *string
+	if err := st.Pool.QueryRow(context.Background(), sql, args...).Scan(&s); err != nil {
+		t.Fatalf("query %q: %v", sql, err)
+	}
+	if s == nil {
+		return "<null>"
+	}
+	return *s
+}
+
+const (
+	racct = "00000000-0000-7000-8000-00000000a101"
+	rhost = "00000000-0000-7000-8000-00000000b101"
+	rgpu  = "00000000-0000-7000-8000-00000000c101"
+	rinst = "00000000-0000-7000-8000-00000000d101"
+)
+
+// seedFleet creates one account, one ONLINE host with a fresh heartbeat + the
+// given images_ok, one AVAILABLE GPU, a CURRENT image, and one REQUESTED instance
+// whose origin image is originImg.
+func seedFleet(t *testing.T, st *store.Store, imagesOK, originImg string) {
+	t.Helper()
+	rex(t, st, `INSERT INTO accounts (id, email, password_hash) VALUES ($1,'resume@test','x')`, racct)
+	rex(t, st, `INSERT INTO images (filename, sha256, status) VALUES ('current-img','deadbeef','CURRENT')`)
+	rex(t, st, `INSERT INTO hosts (id, name, status, instance_type_id, port_block_start, disk_budget_gb,
+		last_heartbeat_at, disk_free_gb, images_ok)
+		VALUES ($1,'resume-host','ONLINE','rtx4090.1x',20000,2000, now(), 500, $2::jsonb)`, rhost, imagesOK)
+	rex(t, st, `INSERT INTO gpus (id, host_id, pci_address, model, vram_mb, status)
+		VALUES ($1,$2,'0000:01:00.0','RTX 4090 24GB',24576,'AVAILABLE')`, rgpu, rhost)
+	rex(t, st, `INSERT INTO instances (id, account_id, state, instance_type_id, image_version, ssh_public_key)
+		VALUES ($1,$2,'REQUESTED','rtx4090.1x',$3,'ssh-ed25519 AAAA test')`, rinst, racct, originImg)
+}
+
+// A resume lands on a host that still holds the origin image and stamps that
+// image (not CURRENT).
+func TestPlaceResumeMatchesCompatibleHost(t *testing.T) {
+	st, s := rsetup(t)
+	ctx := context.Background()
+	seedFleet(t, st, `["origin-img","current-img"]`, "origin-img")
+
+	placed, err := s.PlaceResume(ctx, rinst, "origin-img")
+	if err != nil {
+		t.Fatalf("PlaceResume: %v", err)
+	}
+	if !placed {
+		t.Fatal("resume should have placed onto the compatible host")
+	}
+	if got := rstr(t, st, `SELECT state FROM instances WHERE id=$1`, rinst); got != "SCHEDULED" {
+		t.Fatalf("instance state: got %s want SCHEDULED", got)
+	}
+	if got := rstr(t, st, `SELECT image_version FROM instances WHERE id=$1`, rinst); got != "origin-img" {
+		t.Fatalf("resume must stamp the ORIGIN image, got %s", got)
+	}
+	if got := rstr(t, st, `SELECT status FROM gpus WHERE id=$1`, rgpu); got != "ALLOCATED" {
+		t.Fatalf("gpu status: got %s want ALLOCATED", got)
+	}
+}
+
+// A resume must NOT land on a host that no longer holds the origin image.
+func TestPlaceResumeRejectsIncompatibleHost(t *testing.T) {
+	st, s := rsetup(t)
+	ctx := context.Background()
+	seedFleet(t, st, `["current-img"]`, "origin-img") // host has only CURRENT, not the origin
+
+	placed, err := s.PlaceResume(ctx, rinst, "origin-img")
+	if err != nil {
+		t.Fatalf("PlaceResume: %v", err)
+	}
+	if placed {
+		t.Fatal("resume must not place onto a host missing the origin image")
+	}
+	if got := rstr(t, st, `SELECT state FROM instances WHERE id=$1`, rinst); got != "REQUESTED" {
+		t.Fatalf("instance should stay REQUESTED, got %s", got)
+	}
+	if got := rstr(t, st, `SELECT status FROM gpus WHERE id=$1`, rgpu); got != "AVAILABLE" {
+		t.Fatalf("gpu must stay AVAILABLE, got %s", got)
+	}
+}
+
+// The normal-create path is unaffected: it uses CURRENT and does not filter on
+// images_ok (a host with empty images_ok still places).
+func TestNormalPlacementUnaffectedByCompatFilter(t *testing.T) {
+	st, s := rsetup(t)
+	ctx := context.Background()
+	seedFleet(t, st, `[]`, "ignored") // empty images_ok
+
+	placed, err := s.placeOne(ctx, rinst, placeOpts{})
+	if err != nil {
+		t.Fatalf("placeOne: %v", err)
+	}
+	if !placed {
+		t.Fatal("normal placement must still place with empty images_ok")
+	}
+	if got := rstr(t, st, `SELECT image_version FROM instances WHERE id=$1`, rinst); got != "current-img" {
+		t.Fatalf("normal placement must stamp CURRENT, got %s", got)
+	}
+}
+
+func TestCompatClass(t *testing.T) {
+	if got := CompatClass("rtx4090.1x", "img-v2"); got != "rtx4090.1x@img-v2" {
+		t.Fatalf("CompatClass: %s", got)
+	}
+}

@@ -20,7 +20,12 @@ type nudgeReq struct {
 type Scheduler struct {
 	St       *store.Store
 	Interval time.Duration
-	nudge    chan nudgeReq
+	// DataDiskGB, when > 0, tells the agent to attach a separate encrypted data
+	// volume (vdb) of this size to every new VM (the renter LUKS-encrypts it with
+	// their own passphrase over SSH). 0 = feature off (default), set from
+	// NH_DATA_DISK_GB. Product/pricing may later source this per launch class.
+	DataDiskGB int
+	nudge      chan nudgeReq
 }
 
 func New(st *store.Store, interval time.Duration) *Scheduler {
@@ -46,7 +51,7 @@ func (s *Scheduler) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case n := <-s.nudge:
-			if _, err := s.placeOne(ctx, n.instanceID, n.pinHostID); err != nil {
+			if _, err := s.placeOne(ctx, n.instanceID, placeOpts{pinHostID: n.pinHostID}); err != nil {
 				log.Printf("scheduler: place %s: %v", n.instanceID, err)
 			}
 		case <-t.C:
@@ -75,7 +80,7 @@ func (s *Scheduler) PlacePending(ctx context.Context) error {
 	}
 	rows.Close()
 	for _, id := range ids {
-		if _, err := s.placeOne(ctx, id, ""); err != nil {
+		if _, err := s.placeOne(ctx, id, placeOpts{}); err != nil {
 			log.Printf("scheduler: place %s: %v", id, err)
 		}
 	}
@@ -89,9 +94,35 @@ type candidate struct {
 	cursor     int
 }
 
+// placeOpts carries the optional constraints of a placement attempt.
+type placeOpts struct {
+	pinHostID string // R-13 admin pin; empty = spread-first
+	// requireImageVersion pins placement to hosts whose images_ok contains this
+	// exact image (the resume-compatibility key: same instance_type ⇒ same GPU
+	// model, same image ⇒ same driver/CUDA). Empty = normal create: use CURRENT
+	// and do NOT constrain on images_ok (byte-identical to the pre-feature path).
+	requireImageVersion string
+}
+
+// CompatClass is the resume-compatibility key of an instance: two instances with
+// the same class can resume each other's checkpoints. GPU model is fixed by the
+// instance type; driver/CUDA are baked into the image. Used by the resume path
+// (Track S #4) and its tests.
+func CompatClass(instanceTypeID, imageVersion string) string {
+	return instanceTypeID + "@" + imageVersion
+}
+
+// PlaceResume places a REQUESTED instance onto a host that is still holding the
+// given image (the resume-compatibility constraint). Entry point for the resume
+// orchestration (Track S #4); the caller re-REQUESTs the instance first.
+func (s *Scheduler) PlaceResume(ctx context.Context, instanceID, imageVersion string) (bool, error) {
+	return s.placeOne(ctx, instanceID, placeOpts{requireImageVersion: imageVersion})
+}
+
 // placeOne runs the §2.1 eligibility filter + allocation transaction for one
 // REQUESTED instance. Constraint violations roll back and try the next host.
-func (s *Scheduler) placeOne(ctx context.Context, instanceID, pinHostID string) (bool, error) {
+func (s *Scheduler) placeOne(ctx context.Context, instanceID string, opts placeOpts) (bool, error) {
+	pinHostID := opts.pinHostID
 	var (
 		typeID, sshKey       string
 		vcpus, ramMB, diskGB int
@@ -125,10 +156,15 @@ func (s *Scheduler) placeOne(ctx context.Context, instanceID, pinHostID string) 
 		pinHostID = *pinned
 	}
 
-	// image_version stamped from images.CURRENT (R-10); no CURRENT image = not placeable.
-	var imageVersion string
-	if err := s.St.Pool.QueryRow(ctx, `SELECT filename FROM images WHERE status='CURRENT'`).Scan(&imageVersion); err != nil {
-		return false, nil
+	// image_version stamped from images.CURRENT (R-10); no CURRENT image = not
+	// placeable. A resume pins the ORIGIN image instead of CURRENT so the
+	// checkpoint lands on a driver/CUDA-compatible host (and is not blocked when
+	// CURRENT has since advanced).
+	imageVersion := opts.requireImageVersion
+	if imageVersion == "" {
+		if err := s.St.Pool.QueryRow(ctx, `SELECT filename FROM images WHERE status='CURRENT'`).Scan(&imageVersion); err != nil {
+			return false, nil
+		}
 	}
 
 	// Eligibility: ONLINE + heartbeat <60 s + type match + >=1 AVAILABLE GPU +
@@ -145,13 +181,16 @@ func (s *Scheduler) placeOne(ctx context.Context, instanceID, pinHostID string) 
 		     OR ($2 = ''  AND h.status = 'ONLINE') )
 		  AND EXISTS (SELECT 1 FROM gpus g WHERE g.host_id = h.id AND g.status = 'AVAILABLE')
 		  AND COALESCE(h.disk_free_gb, 0) > 75
+		  -- Resume-compatibility ($4): when set, the host must already hold the
+		  -- origin image. Empty (normal create) is a no-op — path unchanged.
+		  AND ( $4 = '' OR h.images_ok @> to_jsonb($4::text) )
 		  AND COALESCE((SELECT SUM(t2.disk_gb) FROM instances i2
 		                JOIN instance_types t2 ON t2.id = i2.instance_type_id
 		                WHERE i2.host_id = h.id AND i2.state NOT IN ('DESTROYED','FAILED')), 0) + $3 <= h.disk_budget_gb
 		ORDER BY (SELECT count(*) FROM instances i3 WHERE i3.host_id = h.id
 		          AND i3.state NOT IN ('DESTROYED','FAILED')) ASC,
 		         h.created_at ASC`,
-		typeID, pinHostID, diskGB)
+		typeID, pinHostID, diskGB, opts.requireImageVersion)
 	if err != nil {
 		return false, err
 	}
@@ -243,6 +282,7 @@ func (s *Scheduler) allocate(ctx context.Context, instanceID string, c candidate
 		"vcpus":           vcpus,
 		"ram_mb":          ramMB,
 		"disk_gb":         diskGB,
+		"data_disk_gb":    s.DataDiskGB,
 	}); err != nil {
 		return false, err
 	}

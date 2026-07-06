@@ -178,12 +178,21 @@ func (s *Store) ApplyCommandResult(ctx context.Context, cmdID string, ok bool, e
 				var d createDetail
 				_ = json.Unmarshal(detail, &d)
 				fps, _ := json.Marshal(d.HostKeyFingerprints)
-				if _, err := tx.Exec(ctx, `UPDATE instances SET state='RUNNING', host_key_fingerprints=$2, updated_at=$3 WHERE id=$1`,
-					instanceID, fps, now); err != nil {
+				// Guard the transition on PROVISIONING: a CREATE result may only
+				// promote an instance that is still provisioning. first-result-wins
+				// on the command status blocks the common duplicate, but this makes
+				// the invariant hold at the instance level too, so a replayed or
+				// re-PENDINGed CREATE result cannot re-fire instance.running (which
+				// would double-bill) after the instance has moved on.
+				tag, err := tx.Exec(ctx, `UPDATE instances SET state='RUNNING', host_key_fingerprints=$2, updated_at=$3 WHERE id=$1 AND state='PROVISIONING'`,
+					instanceID, fps, now)
+				if err != nil {
 					return false, err
 				}
-				if err := InsertEvent(ctx, tx, "agent", hostID, "instance", instanceID, "instance.running", nil); err != nil {
-					return false, err
+				if tag.RowsAffected() > 0 {
+					if err := InsertEvent(ctx, tx, "agent", hostID, "instance", instanceID, "instance.running", nil); err != nil {
+						return false, err
+					}
 				}
 			}
 		case domain.CmdDeleteVM:

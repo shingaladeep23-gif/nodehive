@@ -1,5 +1,5 @@
 // nodehive-api: the control-plane monolith (D8). One Go process: HTTP API,
-// scheduler, sweepers, healthz. Alerter is deferred from Sprint 1 (S1.6).
+// scheduler, sweepers, alerter, healthz.
 package main
 
 import (
@@ -8,9 +8,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
+	"nodehive/controlplane/internal/alerter"
 	"nodehive/controlplane/internal/mailer"
 	"nodehive/controlplane/internal/scheduler"
 	"nodehive/controlplane/internal/server"
@@ -44,11 +46,33 @@ func main() {
 	}
 
 	sched := scheduler.New(st, 15*time.Second)
+	// NH_DATA_DISK_GB > 0 attaches a per-VM encrypted data volume (renter holds
+	// the LUKS passphrase; see design/execution/marketplace-security-resilience.md).
+	// 0 (default) keeps the pre-feature single-disk domain.
+	if n, err := strconv.Atoi(env("NH_DATA_DISK_GB", "0")); err == nil && n > 0 {
+		sched.DataDiskGB = n
+	}
 	swp := sweeper.New(st, 15*time.Second)
 	go sched.Run(ctx)
 	go swp.Run(ctx)
 
-	mail := &mailer.LogMailer{Path: env("NH_MAIL_FILE", "")}
+	var mail mailer.Mailer
+	if host := env("NH_SMTP_HOST", ""); host != "" {
+		mail = &mailer.SMTPMailer{
+			Addr:     host,
+			Username: env("NH_SMTP_USER", ""),
+			Password: env("NH_SMTP_PASS", ""),
+			From:     env("NH_MAIL_FROM", "NodeHive <no-reply@nodehive.io>"),
+			AlertTo:  env("NH_ALERT_TO", "hello@nodehive.io"),
+		}
+		log.Printf("mailer: SMTP via %s", host)
+	} else {
+		mail = &mailer.LogMailer{Path: env("NH_MAIL_FILE", "")}
+		log.Printf("mailer: log (NH_SMTP_HOST unset)")
+	}
+	alrt := alerter.New(st, mail, 60*time.Second, env("NH_HEALTHCHECK_URL", ""))
+	go alrt.Run(ctx)
+
 	h := server.New(server.Config{
 		GatewayHost:  env("NH_GATEWAY_HOST", "gw.nodehive.io"),
 		BaseURL:      env("NH_BASE_URL", "http://localhost:8080"),
