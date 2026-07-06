@@ -306,7 +306,7 @@ curl only, compatible with "no runtime gateway agent"). Full ruleset in §5.3.
 no vendor-id spoofing — cut; define-from-XML stands for: rom bar off, video none,
 multifunction hostdev — R-22**), both GPU functions as `managed='no'` hostdevs on one guest
 slot (multifunction), `<rom bar='off'/>`, root disk qcow2 overlay virtio `cache='none'
-io='native' discard='unmap'` **with `error_policy='enospc'` (R-24 — host ENOSPC pauses the
+io='native' discard='unmap'` **with `error_policy='enospace'` (R-24 — libvirt enum value, not `enospc`; host ENOSPC pauses the
 guest instead of corrupting it)**, seed.iso SATA cdrom readonly, boot hd only, virtio NIC on
 `default` network with deterministic MAC **and libvirt nwfilter `clean-traffic` (R-23 — no
 MAC/IP/ARP spoofing)**, no graphics `<video type='none'/>`, one pty serial (ttyS0), no
@@ -465,7 +465,7 @@ all alert email. Founder phone = pager (2 PAGE alerts: API down, gateway dead). 
    4. **seed** — render user-data/meta-data (3 variables only); `cloud-localds seed.iso …` (NoCloud, `cidata`).
    5. **nvram** — copy `OVMF_VARS_4M.fd`.
    6. **dhcp-reservation** — deterministic MAC (`52:54:00:`+UUID tail) → `192.168.122.(100+gpu_slot)` via `virsh net-update … ip-dhcp-host --live --config`. Never lease-sniffing.
-   7. **define+start** — render domain.xml (q35/OVMF/host-passthrough/both hostdevs managed='no'/rom bar off/video none/nwfilter clean-traffic/enospc policy); `virsh define`; **`virsh autostart nh-<id>` (R-34)**; `virsh start`. On fail attach last 50 qemu log lines.
+   7. **define+start** — render domain.xml (q35/OVMF/host-passthrough/both hostdevs managed='no'/rom bar off/video none/nwfilter clean-traffic/enospace policy); `virsh define`; **`virsh autostart nh-<id>` (R-34)**; `virsh start`. On fail attach last 50 qemu log lines.
    8. **dnat** — netshim adds to `inet nodehive` in one atomic transaction: prerouting `iif wg0 tcp dport <ssh_port> dnat to <vm_ip>:22` + forward accept (`ct status dnat`, priority filter−1 so libvirt's reject never wins). PORT_CONFLICT guard: existing rule → different IP = hard error, never overwrite. No file persisted (R-20).
    9. **ssh-ready** — probe reserved `<vm_ip>:22` every 5 s for `SSH-2.0` banner; **reject `virsh domifaddr` mismatch (R-23)**; deadline 180 s from start.
    10. **keyscan** — `ssh-keyscan <vm_ip>` → SHA256 fingerprints (non-fatal if empty).
@@ -666,7 +666,8 @@ table inet nodehive_base {
     type filter hook input priority filter; policy accept;
     iifname "virbr0" udp dport 67 accept                              # DHCP to dnsmasq
     iifname "virbr0" meta l4proto { tcp, udp } th dport 53 accept     # DNS to dnsmasq
-    iifname "virbr0" counter drop                                     # H4: nothing else on host
+    iifname "virbr0" ct state established,related accept              # replies to host-initiated flows (agent SSH-ready probe); H4 intact
+    iifname "virbr0" counter drop                                     # H4: no guest-initiated access to host services
     iifname "wg0" ct state established,related accept                 # R-21 host wg0 drop
     iifname "wg0" counter drop                                        #   (DNATed flows are forward-path)
   }
@@ -680,7 +681,7 @@ table inet nodehive_base {
 }
 ```
 
-- **H4** guests reach NO host service except DHCP/DNS. Test: from guest `nc 192.168.122.1 22` times out; lease renews.
+- **H4** guests reach NO host service except DHCP/DNS. The `ct state established,related accept` admits ONLY replies to host-initiated flows (the agent's SSH-ready probe to the guest, §3.1 step 9) — guest-initiated NEW connections to the host stay dropped. Test: from guest `nc 192.168.122.1 22` times out; lease renews; **host→guest probe succeeds** (the §5.5 H6 row). (Corrected 2026-06-13: the original block omitted this line and silently dropped the probe's return traffic, failing CREATE at ssh-ready on every real host.)
 - **H5** guest egress = internet only (no RFC1918/link-local, no wg0 pivot, no tcp/25). Test: `ping 192.168.1.1` fails, `nc 10.77.0.1 22` fails, `nc -w3 <smtp> 25` fails, `curl https://example.com` works.
 - **H6** VM↔VM blocked on the shared bridge: `<port isolated='yes'/>` in the libvirt network (installer applies; same NAT/subnet semantics). Test: peer-VM ping fails; host→VM probe passes.
 - **R-23** guest NIC anti-spoof: libvirt nwfilter `clean-traffic` on the interface (no MAC/IP/ARP spoofing toward the host — closes the co-tenant DNAT-hijack residual on 2-GPU hosts); agent rejects `virsh domifaddr` mismatches.
