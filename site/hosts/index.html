@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Host with NodeHive — Your idle RTX rig can earn its keep</title>
+<meta name="description" content="Rent out a dedicated NVIDIA RTX GPU machine. Invited, identity-verified supply — you earn 65% of the revenue your GPU bills.">
+<link rel="stylesheet" href="/assets/site.css">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+</head>
+<body>
+<nav>
+  <a class="brand" href="/">NodeHive</a>
+  <span class="links"><a href="/pricing/">Pricing</a> · <a href="https://docs.nodehive.io/">Docs</a> · <a href="/hosts/">Hosts</a> · <a class="btn" href="https://api.nodehive.io/signin">Sign in</a></span>
+</nav>
+<main>
+
+<h1>Your idle RTX rig can earn its keep.</h1>
+<p>NodeHive rents SSH-accessible GPU VMs to ML engineers — and the GPUs live in machines like yours. We are not a permissionless marketplace: supply is invited, identity-verified, and small enough that the founder talks to every host. You dedicate a Linux machine; we handle customers, scheduling, networking, and support. Your machine accepts no inbound connections — our agent dials out. You earn 65% of the revenue your GPU bills, paid monthly.</p>
+
+<h2>What we ask of you</h2>
+<p class="muted">Lifted from our host qualification checklist — read before applying.</p>
+<table>
+  <tr><th>Requirement</th><th>Minimum</th></tr>
+  <!-- copy-ok:hosts-gpu-series -->
+  <tr><td>GPU</td><td>NVIDIA RTX 3000/4000 series, ≥ 8 GB VRAM, one whole GPU dedicated to NodeHive (RTX 20xx is not supported)</td></tr>
+  <tr><td>Display</td><td>Your monitor runs off the iGPU or a <em>different</em> GPU — the dedicated card has nothing plugged in</td></tr>
+  <tr><td>CPU</td><td>8 cores / 16 threads with virtualization + IOMMU support (we verify on a call)</td></tr>
+  <tr><td>RAM</td><td>32 GB (64 GB preferred)</td></tr>
+  <tr><td>Disk</td><td>NVMe SSD with ≥ 1 TB free for us</td></tr>
+  <tr><td>Internet</td><td>≥ 50 Mbps up <em>and</em> down, sustained; ISP that doesn't block UDP</td></tr>
+  <tr><td>OS</td><td>Fresh Ubuntu 24.04 Server, headless, dedicated to this (our installer checks everything and refuses politely if hardware isolation isn't clean)</td></tr>
+  <tr><td>Commitment</td><td>24/7 power, no other heavy workloads, 24 hours' notice before planned maintenance, 14 days' notice if you want out</td></tr>
+  <tr><td>Identity</td><td>KYC on a 30-minute video call with the founder — supply is invited, not anonymous</td></tr>
+</table>
+
+<h2>Earnings</h2>
+<!-- gated: B1 -->
+<div class="card">
+  <p>You earn <strong>65% of customer revenue for GPU-hours actually billed on your machine</strong>. At today's launch price of $0.60/hour, that's <strong>$0.39 per billed GPU-hour</strong>, paid monthly by bank transfer with an itemized statement. We will not show you a "projected monthly earnings" figure, because we'd be making it up: utilization at launch is unknown and hours your machine is offline or idle bill nothing — so they pay nothing. When we have real utilization data, we'll publish it.</p>
+</div>
+
+<h2>What you accept</h2>
+<p>Honesty cuts both ways. Customer traffic exits from <em>your</em> IP address. We block outbound mail, enforce an acceptable-use policy, verify every customer's payment trail, and keep gateway attribution logs to back you up in any complaint — but you accept residual abuse-complaint risk, and it's in the Host Agreement in plain words.</p>
+
+<h2>Process</h2>
+<ol class="steps">
+  <li>Apply by email with: GPU model, CPU/RAM, disk, a speedtest screenshot, your location, and the hours the machine can be dedicated.</li>
+  <li>30-minute video call — identity, live hardware check, expectations.</li>
+  <li>Guided installer on fresh Ubuntu 24.04.</li>
+  <li>24-hour burn-in test we run.</li>
+  <li>You're live. Target: within 7 days of acceptance.</li>
+</ol>
+<p><a class="btn big" href="mailto:hello@nodehive.io">Apply to host</a> · Questions: <a href="mailto:hello@nodehive.io">hello@nodehive.io</a></p>
+
+</main>
+<footer>
+  <p><a href="/">nodehive.io</a> · <a href="https://docs.nodehive.io/">docs</a> · <a href="/terms/">terms</a> · <a href="/hosts/">hosts</a> · <a href="mailto:hello@nodehive.io">hello@nodehive.io</a></p>
+</footer>
+</body>
+</html>

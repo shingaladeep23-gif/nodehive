@@ -1,3 +1,8 @@
 # declared copy-ok ids (one per line) — rationale after the id
 durability-negation  locked negation: "Your instance disk is NOT backed up" (storage floor, must-say)
 hosts-gpu-series     /hosts requirements may say "RTX 3000/4000 series" (no price, R-04 compliant)
+locked-trust-box     trust box embedded verbatim from security.md — negations are the point (checklist #5)
+locked-interruption  PM interruption-semantics block embedded verbatim (checklist #3)
+locked-durability    storage.md canonical durability statement embedded verbatim (docs /durability)
+datacenter-negation  honesty posture states "not a datacenter" — the negation is the product
+sla-negation         must-say item 8: "No SLA" — stating the absence is required copy

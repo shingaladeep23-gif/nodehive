@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NodeHive — Raw GPU boxes. SSH in minutes.</title>
+<meta name="description" content="Whole NVIDIA GPUs on vetted independent Linux hosts. An Ubuntu 24.04 VM with a GPU in it — ssh in and run nvidia-smi.">
+<link rel="stylesheet" href="/assets/site.css">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+</head>
+<body>
+<nav>
+  <a class="brand" href="/">NodeHive</a>
+  <span class="links"><a href="/pricing/">Pricing</a> · <a href="https://docs.nodehive.io/">Docs</a> · <a href="/hosts/">Hosts</a> · <a class="btn" href="https://api.nodehive.io/signin">Sign in</a></span>
+</nav>
+<main>
+
+<section class="hero">
+  <h1>Raw GPU boxes. SSH in minutes.</h1>
+  <p class="sub">Whole NVIDIA GPUs on vetted independent Linux hosts. No notebooks, no lock-in, no fine print hidden in the fine print. Just an Ubuntu 24.04 VM with a GPU in it — <code>ssh</code> in and run <code>nvidia-smi</code>.</p>
+  <pre class="terminal">$ ssh ubuntu@gw.nodehive.io -p 20014
+ubuntu@nh-3f2a91c4:~$ nvidia-smi
+| NVIDIA GeForce RTX 4090 | 24576MiB |</pre>
+  <p><a class="btn big" href="https://api.nodehive.io/signup">Get a GPU →</a></p>
+  <p class="fineprint"><a href="#trust">Read the honest fine print ↓</a></p>
+</section>
+
+<section class="cols">
+  <div class="card">
+    <h3>The whole GPU. Actually.</h3>
+    <p>One VM per GPU, full VFIO passthrough. No timeslicing, no MIG slices, no noisy neighbors on your card. What <code>nvidia-smi</code> shows is what you have.</p>
+  </div>
+  <div class="card">
+    <h3>A real Linux box, ready in minutes.</h3>
+    <p>Ubuntu 24.04 with the NVIDIA driver pre-baked. Passwordless <code>sudo</code>, <code>apt</code> and <code>pip</code> work like any EC2 box. Your SSH key is injected at first boot; password login doesn't exist.</p>
+  </div>
+  <div class="card">
+    <h3>Honest by design.</h3>
+    <!-- copy-ok:datacenter-negation -->
+    <p>Your instance runs on a curated, identity-verified person's machine — not a datacenter. We print exactly what that means (host visibility, interruptions, no backups) before you click Create, not after something breaks.</p>
+  </div>
+</section>
+
+<h2>How it works</h2>
+<ol class="steps">
+  <li><strong>Add your SSH key.</strong> Sign up with an email, paste your public key (<code>ssh-keygen -t ed25519</code> if you don't have one). No card required.</li>
+  <li><strong>Create an instance.</strong> One shape, one price, live availability shown. You'll check a box confirming you've read the host-visibility disclosure — we mean it.</li>
+  <li><strong>SSH in.</strong> Usually under 5 minutes. Copy the command from your dashboard, verify the host-key fingerprint we show you, and run <code>nvidia-smi</code>.</li>
+</ol>
+
+<h2>Pricing</h2>
+<div class="card price-card">
+  <h3>RTX 4090 · 24 GB VRAM</h3>
+  <p>28 vCPU / 48 GB RAM / 500 GB NVMe disk<br><span class="type">instance type <code>rtx4090.1x</code></span></p>
+  <!-- gated: B1 -->
+  <p><span class="price">$0.60 / hour</span><br>billed for hours your instance is reachable. Unreachable hours are credited on your weekly statement.</p>
+  <p>No card at signup. Weekly invoice by email. New accounts start with a 1-instance limit — email us to raise it.</p>
+  <p><a class="btn" href="https://api.nodehive.io/signup">Create instance</a> · Sold out? <a href="mailto:hello@nodehive.io">hello@nodehive.io</a> for the waitlist.</p>
+</div>
+<p><a href="/pricing/">Full pricing and interruption semantics →</a></p>
+
+<div class="trust" id="trust">
+  <!-- source: trust-box design/deliverables/security.md -->
+  <!-- copy-ok:locked-trust-box -->
+  <p><strong>Honest by design.</strong> Your instance runs on a real person's machine — curated, identity-verified, and known to us, but not a datacenter. A skilled host could inspect a running VM, so don't put data on it that you couldn't tolerate exposed. Disks aren't encrypted at rest and aren't forensically wiped on delete. GPU memory may carry residue between renters. Your traffic exits through the host's own internet connection. We log connection metadata at our gateway for 30 days for abuse handling — never your session contents, which are encrypted end-to-end between you and your VM. If a vendor tells you their distributed cloud is as private as AWS, they're lying. We won't.</p>
+  <!-- /source -->
+</div>
+
+<section class="faq">
+<h2>FAQ</h2>
+
+<h3>1. Can the person who owns the host machine see my data?</h3>
+<p>A skilled host operator could inspect a running VM — memory and disk. We don't pretend otherwise: there is no technical confidentiality from the host in V1. What protects you is procedure, not magic: every host is invited, identity-verified, under a signed agreement, and personally known to us. Do not run data you cannot tolerate exposed.</p>
+
+<h3>2. What happens when a host goes offline?</h3>
+<!-- copy-ok:durability-negation -->
+<p>Your instance becomes unreachable and your dashboard says so. You are not billed for unreachable hours. Hosts commit to 24 hours' notice for planned maintenance; unplanned interruptions (power, ISP, hardware) can and will occasionally happen. Interrupted hours are credited on your weekly statement — lost work is not recoverable. If the host's hardware dies, your disk is permanently gone.</p>
+
+<h3>3. Are there backups? What happens when I delete an instance?</h3>
+<!-- copy-ok:durability-negation -->
+<p>No backups, no snapshots, no undo — by design, and we say so before you create. Your disk is a single file on one consumer NVMe drive. Deleting an instance destroys it immediately; "destroyed" means unlinked from the host's filesystem, not forensically shredded. Treat every instance as ephemeral: code in git, artifacts in storage you control. Full details: <a href="https://docs.nodehive.io/durability/">durability</a>.</p>
+
+<h3>4. What exactly do I get?</h3>
+<p>A KVM virtual machine running Ubuntu 24.04 with the NVIDIA driver pre-installed, a whole physical GPU passed through (no sharing), passwordless <code>sudo</code>, and outbound internet. It behaves like a barebones EC2 GPU box. No control panel inside the VM, no pre-installed frameworks — <code>pip install</code> what you need.</p>
+
+<h3>5. How do I connect, and how do I know nobody's intercepting my SSH session?</h3>
+<p><code>ssh ubuntu@gw.nodehive.io -p &lt;your port&gt;</code>. Traffic passes through our gateway, but SSH is encrypted end-to-end between you and your VM — the gateway can't read it. Your dashboard shows your instance's host-key fingerprint; verify it on first connect. That's your protection against interception, and it's why we show it.</p>
+
+<h3>6. Can I stop or pause my instance to save money?</h3>
+<p>No. One VM owns one whole GPU, so a stopped instance would still block the GPU and cost the same — we'd rather not fake a feature. You can <code>sudo reboot</code> inside the VM, and there's a Force-reboot button for a hung VM (hard reset — like pulling the power). To stop paying, delete the instance — which destroys its disk.</p>
+
+<h3>7. How does billing work?</h3>
+<!-- gated: B1 -->
+<p>$0.60/hour while your instance exists and is reachable. No card at signup. We email you a weekly statement with a payment link. Unreachable hours are credited on your weekly statement. New accounts can run 1 instance; email <a href="mailto:hello@nodehive.io">hello@nodehive.io</a> and we'll raise it after a quick chat.</p>
+
+<h3>8. Why does my VM's public IP look like a home connection? What do you log?</h3>
+<p>Because it is one — traffic exits through the host's residential or small-business connection; expect consumer-grade IP reputation and geolocation. Outbound port 25 is blocked. Our gateway logs connection metadata (source IP, ports, timestamps, byte counts) for abuse attribution — kept 30 days, then deleted; session contents are never visible to us. Acceptable use: no unlawful content, no attacking anyone, no resale of access. Violations end the instance and the account.</p>
+</section>
+
+</main>
+<footer>
+  <p><a href="/">nodehive.io</a> · <a href="https://docs.nodehive.io/">docs</a> · <a href="/terms/">terms</a> · <a href="/hosts/">hosts</a> · <a href="mailto:hello@nodehive.io">hello@nodehive.io</a></p>
+</footer>
+</body>
+</html>

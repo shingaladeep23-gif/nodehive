@@ -61,3 +61,22 @@ jobs:
         run: bash docs/registry/check-copy.sh --self-test
       - name: copy registry grep (dashboard templates + public surfaces)
         run: bash docs/registry/check-copy.sh
+
+  site-and-docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: publish gates (preview always allowed; production blocked while OPEN)
+        run: bash site/tools/check-gates.sh --env preview
+      - name: site internal links + single contact address
+        run: bash site/tools/check-links.sh
+      - name: verbatim locked-copy diff (trust box, interruption, durability)
+        run: python3 docs/registry/check-verbatim.py
+      - name: customer /v1 docs sync (R-39)
+        run: bash docs/tools/check-api-sync.sh
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: docs build (strict)
+        run: |
+          pip install -q -r docs/requirements.txt
+          mkdocs build --strict -f docs/mkdocs.yml

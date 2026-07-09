@@ -5,3 +5,5 @@ nodehive-mail.log
 /dist/
 /bin/
 /nodehived
+/docs/site/
+__pycache__/
