@@ -1,0 +1,12 @@
+# Default cadence 30 min (R-41 Q2); `nodehive-checkpoint enable [min]` writes a
+# drop-in override. The cadence IS the exposure window — tune to loss tolerance.
+[Unit]
+Description=Periodic NodeHive encrypted checkpoint
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

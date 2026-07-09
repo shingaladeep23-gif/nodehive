@@ -1,0 +1,183 @@
+#!/usr/bin/env bash
+# nodehive-checkpoint — encrypted checkpoint shuttle for YOUR data.
+#
+# Ships a tar of your checkpoint directory, encrypted CLIENT-SIDE with age to
+# YOUR public key(s), to durable storage on a cadence. Neither the host machine
+# you rented nor the NodeHive platform can read a checkpoint: only ciphertext
+# ever leaves this VM, and only you hold the decryption identity. If your host
+# goes away, a resumed VM restores from the last checkpoint you shipped — work
+# since that checkpoint is not recoverable (the cadence is the exposure window).
+#
+#   nodehive-checkpoint init               # write config + recipients skeleton
+#   nodehive-checkpoint save               # encrypt + ship one checkpoint now
+#   nodehive-checkpoint restore [NAME]     # fetch + decrypt (default: latest)
+#   nodehive-checkpoint list               # list stored checkpoints
+#   sudo nodehive-checkpoint enable [MIN]  # periodic save (default 30 min)
+#   sudo nodehive-checkpoint disable       # stop the timer
+#   nodehive-checkpoint status
+#
+# Config lives on your ENCRYPTED data volume (/data), so remote credentials are
+# ciphertext at rest too; run `nodehive-datavol init|open` first. Remote is any
+# rclone target (e.g. Cloudflare R2 via its S3 API). No remote configured =
+# local spool only (/var/lib/nodehive-checkpoints) — still encrypted, but it
+# does NOT survive host loss; configure a remote for real durability.
+# Versioning is app-managed (timestamped names + keep-last-K pruning): R2 has
+# no S3 object versioning, so we do not rely on it anywhere.
+set -euo pipefail
+
+CONF_DIR="${NH_CHECKPOINT_CONF_DIR:-/data/.nodehive}"
+CONF="$CONF_DIR/checkpoint.conf"
+SPOOL="${NH_CHECKPOINT_SPOOL:-/var/lib/nodehive-checkpoints}"
+
+die() { echo "nodehive-checkpoint: $*" >&2; exit 1; }
+
+load_conf() {
+  [[ -f "$CONF" ]] || die "no config at $CONF — unlock your data volume (nodehive-datavol open), then run 'init'"
+  # shellcheck source=/dev/null
+  source "$CONF"
+  CHECKPOINT_DIR="${CHECKPOINT_DIR:-/data/checkpoint}"
+  RECIPIENTS_FILE="${RECIPIENTS_FILE:-$CONF_DIR/recipients}"
+  REMOTE="${REMOTE:-}"          # rclone target, e.g. :s3,provider=Cloudflare,...:bucket/checkpoints/nh-xxxxxxxx
+  KEEP="${KEEP:-8}"             # keep-last-K, pruned app-side (R2 has no versioning)
+  PREFIX="${PREFIX:-$(hostname)}"
+}
+
+need_tools() {
+  command -v age >/dev/null || die "age not installed (baked into the golden image; apt install age)"
+  [[ -n "${REMOTE}" ]] && { command -v rclone >/dev/null || die "rclone required for a remote"; } || true
+}
+
+cmd_init() {
+  mkdir -p "$CONF_DIR"
+  if [[ ! -f "$CONF" ]]; then
+    cat > "$CONF" <<'EOF'
+# nodehive-checkpoint config (lives on your encrypted volume).
+# CHECKPOINT_DIR: what gets shipped. Point your job's checkpoint output here.
+CHECKPOINT_DIR=/data/checkpoint
+# RECIPIENTS_FILE: your age public key(s), one per line (age-keygen on YOUR
+# machine; the private identity never enters this VM unless you restore).
+RECIPIENTS_FILE=/data/.nodehive/recipients
+# REMOTE: rclone target for off-box durability. Empty = local spool only
+# (does NOT survive host loss). Example (Cloudflare R2, S3 API):
+# REMOTE=:s3,provider=Cloudflare,endpoint=https://<account>.r2.cloudflarestorage.com,access_key_id=...,secret_access_key=...:nodehive-checkpoints/checkpoints/$(hostname)
+REMOTE=
+# KEEP: how many checkpoints to retain (local and remote).
+KEEP=8
+EOF
+    echo "Wrote $CONF — edit it, then put your age public key in /data/.nodehive/recipients."
+  else
+    echo "$CONF already exists; leaving it untouched."
+  fi
+  [[ -f "$CONF_DIR/recipients" ]] || { touch "$CONF_DIR/recipients"; chmod 0600 "$CONF_DIR/recipients"; }
+  mkdir -p /data/checkpoint
+}
+
+# spool_list prints local checkpoint names, oldest first (timestamped names
+# sort lexically = chronologically).
+spool_list() { find "$SPOOL" -maxdepth 1 -name '*.age' -printf '%f\n' 2>/dev/null | sort; }
+
+cmd_save() {
+  load_conf; need_tools
+  [[ -d "$CHECKPOINT_DIR" ]] || die "checkpoint dir $CHECKPOINT_DIR missing"
+  [[ -s "$RECIPIENTS_FILE" ]] || die "no recipients in $RECIPIENTS_FILE — add your age public key"
+  mkdir -p "$SPOOL"
+  local name tmp
+  name="$(date -u +%Y%m%dT%H%M%SZ).age"
+  tmp="$SPOOL/.$name.partial"
+  # Client-side encryption BEFORE anything leaves the guest: tar | age.
+  tar -C "$CHECKPOINT_DIR" -czf - . | age -R "$RECIPIENTS_FILE" > "$tmp"
+  mv "$tmp" "$SPOOL/$name"
+  echo "saved  $SPOOL/$name ($(du -h "$SPOOL/$name" | cut -f1))"
+  if [[ -n "$REMOTE" ]]; then
+    rclone copyto "$SPOOL/$name" "$REMOTE/$name"
+    echo "shipped $REMOTE/$name"
+  else
+    echo "WARNING: no REMOTE configured — this checkpoint will NOT survive host loss." >&2
+  fi
+  prune
+}
+
+# prune keeps the newest KEEP checkpoints, locally and remotely (app-managed
+# retention; timestamped names sort lexically = chronologically).
+prune() {
+  spool_list | head -n -"$KEEP" | while read -r f; do
+    rm -f "$SPOOL/$f" && echo "pruned local $f"
+  done
+  if [[ -n "$REMOTE" ]]; then
+    rclone lsf "$REMOTE" 2>/dev/null | grep -E '\.age$' | sort | head -n -"$KEEP" | while read -r f; do
+      rclone deletefile "$REMOTE/$f" && echo "pruned remote $f"
+    done
+  fi
+}
+
+cmd_restore() {
+  load_conf; need_tools
+  local name="${1:-}" identity="${NH_AGE_IDENTITY:-}"
+  [[ -n "$identity" && -f "$identity" ]] || die "set NH_AGE_IDENTITY=/path/to/your/age/identity (scp it in, or use an SSH-agent-forwarded workflow)"
+  if [[ -z "$name" ]]; then
+    if [[ -n "$REMOTE" ]]; then
+      name="$(rclone lsf "$REMOTE" | grep -E '\.age$' | sort | tail -1)"
+    else
+      name="$(spool_list | tail -1)"
+    fi
+    [[ -n "$name" ]] || die "no checkpoints found"
+  fi
+  mkdir -p "$CHECKPOINT_DIR"
+  if [[ -n "$REMOTE" ]] && ! [[ -f "$SPOOL/$name" ]]; then
+    mkdir -p "$SPOOL"
+    rclone copyto "$REMOTE/$name" "$SPOOL/$name"
+  fi
+  [[ -f "$SPOOL/$name" ]] || die "checkpoint $name not found"
+  age -d -i "$identity" "$SPOOL/$name" | tar -C "$CHECKPOINT_DIR" -xzf -
+  echo "restored $name into $CHECKPOINT_DIR"
+}
+
+cmd_list() {
+  load_conf
+  echo "local ($SPOOL):"
+  spool_list || true
+  if [[ -n "$REMOTE" ]]; then
+    echo "remote ($REMOTE):"
+    rclone lsf "$REMOTE" | grep -E '\.age$' | sort || true
+  fi
+}
+
+cmd_enable() {
+  [[ "$(id -u)" -eq 0 ]] || die "run with sudo"
+  local min="${1:-30}"
+  mkdir -p /etc/systemd/system/nodehive-checkpoint.timer.d
+  printf '[Timer]\nOnUnitActiveSec=\nOnUnitActiveSec=%smin\n' "$min" \
+    > /etc/systemd/system/nodehive-checkpoint.timer.d/override.conf
+  systemctl daemon-reload
+  systemctl enable --now nodehive-checkpoint.timer
+  echo "checkpointing every ${min} min (default 30; tune to your loss tolerance vs. upload cost)."
+}
+
+cmd_disable() {
+  [[ "$(id -u)" -eq 0 ]] || die "run with sudo"
+  systemctl disable --now nodehive-checkpoint.timer
+  echo "checkpoint timer disabled."
+}
+
+cmd_status() {
+  echo "config:  $CONF ($([[ -f "$CONF" ]] && echo present || echo absent))"
+  if [[ -f "$CONF" ]]; then
+    load_conf
+    echo "dir:     $CHECKPOINT_DIR"
+    echo "remote:  ${REMOTE:-<none — local spool only, will NOT survive host loss>}"
+    echo "keep:    $KEEP"
+  fi
+  echo "timer:   $(systemctl is-active nodehive-checkpoint.timer 2>/dev/null || echo inactive)"
+  echo "latest:  $(spool_list | tail -1 || true)"
+}
+
+case "${1:-}" in
+  init)    cmd_init ;;
+  save)    cmd_save ;;
+  restore) shift; cmd_restore "${1:-}" ;;
+  list)    cmd_list ;;
+  enable)  shift; cmd_enable "${1:-30}" ;;
+  disable) cmd_disable ;;
+  status)  cmd_status ;;
+  *)       die "usage: nodehive-checkpoint {init|save|restore [name]|list|enable [min]|disable|status}" ;;
+esac

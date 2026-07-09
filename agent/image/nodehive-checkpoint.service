@@ -1,0 +1,11 @@
+# Guest-side checkpoint shuttle (Track S #2) — one encrypted save per firing.
+# Enabled by the renter via `sudo nodehive-checkpoint enable [min]`, never by
+# default: checkpointing needs the renter's recipients + (usually) their remote.
+[Unit]
+Description=NodeHive encrypted checkpoint save
+# /data is the renter-unlocked LUKS volume; without it there is nothing to ship.
+ConditionPathIsMountPoint=/data
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/nodehive-checkpoint save

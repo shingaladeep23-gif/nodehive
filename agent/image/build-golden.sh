@@ -56,7 +56,7 @@ qemu-img resize "build-${IMG_NAME}" "$DISK_SIZE"
 info "Installing ${DRIVER_PKG} + headers, holding, hardening guest..."
 virt-customize -a "build-${IMG_NAME}" \
   --update \
-  --install "${DRIVER_PKG},nvidia-dkms-${DRIVER_VER}-server,linux-image-generic,linux-headers-generic,cryptsetup-bin" \
+  --install "${DRIVER_PKG},nvidia-dkms-${DRIVER_VER}-server,linux-image-generic,linux-headers-generic,cryptsetup-bin,age,rclone" \
   --run-command "apt-mark hold ${DRIVER_PKG} nvidia-dkms-${DRIVER_VER}-server linux-image-generic linux-headers-generic" \
   --run-command "systemctl disable --now unattended-upgrades.service || true" \
   --run-command "apt-get remove -y --purge unattended-upgrades || true" \
@@ -67,7 +67,11 @@ options nouveau modeset=0' \
   --copy-in "${SCRIPT_DIR}/sshd-nodehive.conf:/etc/ssh/sshd_config.d/" \
   --run-command "mv /etc/ssh/sshd_config.d/sshd-nodehive.conf /etc/ssh/sshd_config.d/60-nodehive.conf" \
   --copy-in "${SCRIPT_DIR}/nodehive-datavol:/usr/local/bin/" \
-  --run-command "chmod 0755 /usr/local/bin/nodehive-datavol"
+  --run-command "chmod 0755 /usr/local/bin/nodehive-datavol" \
+  --copy-in "${SCRIPT_DIR}/nodehive-checkpoint:/usr/local/bin/" \
+  --run-command "chmod 0755 /usr/local/bin/nodehive-checkpoint" \
+  --copy-in "${SCRIPT_DIR}/nodehive-checkpoint.service:/etc/systemd/system/" \
+  --copy-in "${SCRIPT_DIR}/nodehive-checkpoint.timer:/etc/systemd/system/"
 
 # ---- 3. Headless smoke-boot gate (cloud-init test key, expect SSH banner) ------
 info "Smoke-boot gate: booting headless with throwaway cloud-init key..."
