@@ -204,11 +204,12 @@ hardware-gated and remains the critical unknown.**
 passthrough + `nvidia-smi` in guest → **settle GeForce-DDA (laptop yield)** → golden image artifact.
 
 **Track S (software, buildable now — no GPU needed), in dependency order:**
-1. **Guest-disk encryption (L2 + §3).** **DONE (default-off) 2026-07-06:** optional attached data
-   volume in the CREATE pipeline + `nodehive-datavol` LUKS2 tool in the golden image + renter-supplied
-   passphrase (zero-knowledge). Remaining: end-to-end run in the WSL2/KVM substrate, and the opt-in
-   escrow key store for unattended resume (§8-Q1). The earlier "guest-boot key fetch" is withdrawn
-   (see §3 correction).
+1. **Guest-disk encryption (L2 + §3).** **DONE + default-ON 2026-07-10** (Δ2/2.5): 100 GB data
+   volume by default, per-instance size stamped + budget-accounted, dashboard copy live. The
+   renter-key zero-knowledge model is proven end-to-end by `qa/substrate/datapath-drill.sh`
+   (real LUKS2 + age: ciphertext-only at rest, restore on a new host, data intact — the 2.6
+   proof). Escrow key store for unattended resume: DESIGNED (`escrow-tier.md`), build deferred.
+   The earlier "guest-boot key fetch" is withdrawn (see §3 correction).
 2. **Encrypted checkpoint shuttle (L3 + §4.1). DONE 2026-07-09** — `nodehive-checkpoint` in the
    golden image (tar → age to renter-held recipients → rclone remote or local spool, 30-min timer,
    keep-last-K app-managed because **R2 has no S3 object versioning** — correction recorded in

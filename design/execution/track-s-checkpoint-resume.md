@@ -1,6 +1,6 @@
-# Track S 2.1–2.4 — Checkpoint shuttle, resume, attestation, Trusted tier
+# Track S 2.1–2.6 — Shuttle, resume, attestation, Trusted tier, encryption-ON, proof
 
-Date: 2026-07-09. Owner: CTO (agent-executed). Status: EXECUTED — see §6.
+Date: 2026-07-09/10. Owner: CTO (agent-executed). Status: EXECUTED — see §6.
 Precedence: sits under `marketplace-security-resilience.md` (§4 checkpoint/resume) and the
 master plan (Phase 2.1/2.2). Additive only: no FSM removal, no `/agent/*` semantics change,
 normal create path byte-identical when the features are off (both default OFF).
@@ -104,6 +104,33 @@ constraint: `attested_ok IS TRUE AND reputation >= 80` (+ the global quarantine 
 No capacity ⇒ the existing honest `no_capacity` failure. The premium price row stays
 founder-gated (B1) — no pricing copy shipped.
 
+## 2c. 2.5 — encryption default-ON (Δ2)
+
+`NH_DATA_DISK_GB` production default flips 0 → **100** (env-off still possible). Flipping it
+exposed a real accounting gap, closed here: the R-15 disk-budget clause counted only OS disks.
+Now `instances.data_disk_gb` (0008) is stamped at scheduling, counted in the budget SUM and in
+the `/v1/instance-types` availability mirror, and a re-place/resume reuses the stamped size
+even if the fleet default moved. Dashboard create + detail pages carry the honest data-volume
+copy (`nodehive-datavol init`, unrecoverable-by-anyone framing); `/v1` detail exposes
+`data_disk_gb`. The escrow tier for unattended resume is DESIGNED (not built) in
+`design/execution/escrow-tier.md` — enrollment must originate inside an unlocked SSH session
+(the §3 correction forbids any provision-time key channel).
+
+## 2d. 2.6 — e2e proof
+
+Two halves, both repeatable per-merge or per-drill:
+- **Control plane:** host-loss → re-REQUEST → PlaceResume → RUNNING on the second (mock) host —
+  TE-0 e2e (`TestResumeHostLossEndToEnd`, `TestAttestationSurfacesAndTrustedPlacement`), CI-run.
+- **Data plane:** `qa/substrate/datapath-drill.sh` (privileged container or nh-dev): real LUKS2
+  volume via `nodehive-datavol` → work written → `nodehive-checkpoint` ships age-ciphertext to
+  an rclone remote (R2 stand-in = local backend; identical tooling/wire format) → device AND
+  spool destroyed → fresh device on "host 2" → re-init + restore with the renter-held identity
+  → **data intact**, and the plaintext marker is absent from both the raw device and the
+  shipped object. PASSED 2026-07-10.
+- Still open beyond 2.6 (tracked, not blocking): one full-KVM single-run of the same loop on
+  the nh-dev rig once a golden-image artifact exists (1B.3), and a live-R2 shuttle run once
+  creds exist (1B.1).
+
 ## 3. Wire contract (same-PR tax paid here)
 
 `CREATE_VM` payload gains optional `restore_checkpoint` (object-key prefix of the encrypted
@@ -129,8 +156,8 @@ the wire-v1 CREATE_VM payload table (doc drift).
 
 ## 5. Explicitly out of scope (later phases)
 
-Attestation/reputation (2.3), Trusted tier (2.4), encryption default-ON flip (2.5), the 2.6
-dev-substrate proof, escrow tier, CRIU/cuda-checkpoint (§4.2), R2 accounts (founder-ops 1B).
+Escrow tier build (designed in escrow-tier.md), CRIU/cuda-checkpoint (§4.2), premium pricing
+row (B1), R2/KMS accounts (founder-ops 1B), full-KVM re-run of the drill (needs 1B.3 image).
 
 ## 6. Execution record
 

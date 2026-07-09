@@ -77,7 +77,7 @@ honestly stated ceiling (a skilled host can inspect a running VM; we say so ever
 
 | Requirement | Status |
 |---|---|
-| Guest-disk encryption (renter-key) | ✅ **built**, default-off (flip is Phase 2.5) |
+| Guest-disk encryption (renter-key) | ✅ **built + default-ON** 2026-07-10 (100 GB data volume; budget-accounted per instance; dashboard copy; escrow tier designed in escrow-tier.md) |
 | Resume placement (PlaceResume/CompatClass in scheduler) | ✅ **built** |
 | Encrypted checkpoint shuttle (guest → R2 on cadence) | ✅ **built** 2026-07-09 (`nodehive-checkpoint`: tar→age→rclone, keep-last-K; save/prune/restore container-proven; live R2 waits on creds) |
 | Resume orchestration (host-loss → re-place → restore → notify) | ✅ **built** 2026-07-09 (`NH_RESUME_AFTER_S` flag, default off; TE-0 e2e green: host dies → re-placed on compat host → RUNNING, renter mailed) |
@@ -127,7 +127,7 @@ founder + agents, tracks run in parallel):
 
 | Phase | Content | Remaining effort |
 |---|---|---|
-| 2 — Track S | ~~checkpoint shuttle~~, ~~resume orchestration~~, ~~attestation~~, ~~Trusted tier~~ (all DONE 2026-07-09), encryption-ON, e2e proof | 2×[S] — **encryption-ON flip + dev-substrate proof (needs WSL2 rig)** |
+| 2 — Track S | **COMPLETE 2026-07-10** — shuttle, resume, attestation, Trusted tier, encryption-ON, e2e proof (TE-0 control-plane loop + datapath-drill.sh on real LUKS/age) | 0 — full-KVM drill re-run rides 1B.3 |
 | 3 — Windows supply | M4A-1 core [M] (start now) → M4A-2 lifecycle [L] → self-serve backend [M] → desktop app [L] → updates/gate [M]; M4A-0 spike gates only the GPU half | 2×[L] + 3×[M] + hardware spike |
 | 4 — Marketplace | billing automation [L], payouts [M] (rails decision first), earnings [M], availability [M], dynamic catalog [M], T&S [M], Linux self-serve [S] | 1×[L] + 5×[M] + 1×[S] |
 | 5 — GA hardening | pen test, status page, roles, scale drills, Linux auto-update, OpenAPI | 2×[M] + 4×[S] |
