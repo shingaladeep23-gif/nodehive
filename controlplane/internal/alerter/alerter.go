@@ -67,20 +67,23 @@ func (a *Alerter) Run(ctx context.Context) {
 }
 
 type hostRow struct {
-	id       string
-	status   string
-	hb       *time.Time
-	wg       *int
-	free     *float64
-	total    *float64
-	peLen    int
-	driftLen int
+	id          string
+	status      string
+	hb          *time.Time
+	wg          *int
+	free        *float64
+	total       *float64
+	peLen       int
+	driftLen    int
+	attestedOK  *bool // NULL = never attested (pre-#5 agent): no edge fires
+	quarantined *time.Time
 }
 
 // RunPass evaluates every host once at the injected clock and pings the dead-man.
 func (a *Alerter) RunPass(ctx context.Context, now time.Time) error {
 	rows, err := a.St.Pool.Query(ctx, `SELECT id::text, status, last_heartbeat_at, wg_handshake_age_s,
-		disk_free_gb, disk_total_gb, jsonb_array_length(preflight_errors), jsonb_array_length(drift)
+		disk_free_gb, disk_total_gb, jsonb_array_length(preflight_errors), jsonb_array_length(drift),
+		attested_ok, quarantined_at
 		FROM hosts WHERE status IN ('ONLINE','DRAINING','OFFLINE')`)
 	if err != nil {
 		return err
@@ -88,7 +91,8 @@ func (a *Alerter) RunPass(ctx context.Context, now time.Time) error {
 	var hosts []hostRow
 	for rows.Next() {
 		var h hostRow
-		if err := rows.Scan(&h.id, &h.status, &h.hb, &h.wg, &h.free, &h.total, &h.peLen, &h.driftLen); err != nil {
+		if err := rows.Scan(&h.id, &h.status, &h.hb, &h.wg, &h.free, &h.total, &h.peLen, &h.driftLen,
+			&h.attestedOK, &h.quarantined); err != nil {
 			rows.Close()
 			return err
 		}
@@ -144,6 +148,32 @@ func (a *Alerter) evalHost(ctx context.Context, now time.Time, h hostRow) error 
 				fmt.Sprintf("host %s disk EMERGENCY: %.0f GB free", h.id, *h.free)); err != nil {
 				errs = append(errs, err)
 			}
+		}
+	}
+
+	// Attestation failure (Track S #5, Q3 teeth). Edge pair as usual, but the
+	// down edge also QUARANTINES: no new placements, payout hold, reputation
+	// -20 (floor 0) — once per edge, not per cycle. Recovery emits the up event
+	// only: quarantine + hold persist until founder SQL clears them (auto-clear
+	// would let a tampered host silently regain trust by reverting).
+	attFail := live && h.attestedOK != nil && !*h.attestedOK
+	open, err := a.alertOpen(ctx, h.id, "host.attestation_failed", "host.attestation_recovered")
+	if err != nil {
+		errs = append(errs, err)
+	} else {
+		switch {
+		case attFail && !open:
+			if _, err := a.St.Pool.Exec(ctx, `UPDATE hosts SET quarantined_at=COALESCE(quarantined_at,$2),
+				payout_hold=true, reputation=GREATEST(0, reputation-20), updated_at=$2 WHERE id=$1`, h.id, now); err != nil {
+				errs = append(errs, err)
+			}
+			if err := store.InsertEvent(ctx, a.St.Pool, "system", "", "host", h.id, "host.attestation_failed", nil); err != nil {
+				errs = append(errs, err)
+			}
+			errs = append(errs, a.Mail.SendAlert(ctx, "[nodehive] host.attestation_failed "+h.id,
+				fmt.Sprintf("host %s failed attestation — QUARANTINED (no new placements) + payout hold. Investigate, then clear via ops/sql/quarantine.sql.", h.id)))
+		case !attFail && open:
+			errs = append(errs, store.InsertEvent(ctx, a.St.Pool, "system", "", "host", h.id, "host.attestation_recovered", nil))
 		}
 	}
 

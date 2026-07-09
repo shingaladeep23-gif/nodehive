@@ -127,14 +127,14 @@ func (s *Scheduler) placeOne(ctx context.Context, instanceID string, opts placeO
 		typeID, sshKey          string
 		vcpus, ramMB, diskGB    int
 		state                   string
-		delReq                  bool
+		delReq, trusted         bool
 		pinned                  *string
 		resumeImage, resumeCkpt *string
 	)
 	err := s.St.Pool.QueryRow(ctx, `SELECT i.state, i.instance_type_id, i.ssh_public_key, i.delete_requested,
-		i.pinned_host_id::text, i.resume_image_version, i.resume_checkpoint, t.vcpus, t.ram_mb, t.disk_gb
+		i.trusted, i.pinned_host_id::text, i.resume_image_version, i.resume_checkpoint, t.vcpus, t.ram_mb, t.disk_gb
 		FROM instances i JOIN instance_types t ON t.id=i.instance_type_id WHERE i.id=$1`, instanceID).
-		Scan(&state, &typeID, &sshKey, &delReq, &pinned, &resumeImage, &resumeCkpt, &vcpus, &ramMB, &diskGB)
+		Scan(&state, &typeID, &sshKey, &delReq, &trusted, &pinned, &resumeImage, &resumeCkpt, &vcpus, &ramMB, &diskGB)
 	if err != nil {
 		return false, err
 	}
@@ -191,13 +191,19 @@ func (s *Scheduler) placeOne(ctx context.Context, instanceID string, opts placeO
 		  -- Resume-compatibility ($4): when set, the host must already hold the
 		  -- origin image. Empty (normal create) is a no-op — path unchanged.
 		  AND ( $4 = '' OR h.images_ok @> to_jsonb($4::text) )
+		  -- Quarantine (Track S #5, Q3): a quarantined host never receives
+		  -- placements, trusted or not. NULL (the fleet-wide default) is a no-op.
+		  AND h.quarantined_at IS NULL
+		  -- Trusted tier ($5, Track S #6 / Q4): only attested hosts in good
+		  -- standing. false (normal create, the default) is a no-op.
+		  AND ( $5 = false OR (h.attested_ok IS TRUE AND h.reputation >= 80) )
 		  AND COALESCE((SELECT SUM(t2.disk_gb) FROM instances i2
 		                JOIN instance_types t2 ON t2.id = i2.instance_type_id
 		                WHERE i2.host_id = h.id AND i2.state NOT IN ('DESTROYED','FAILED')), 0) + $3 <= h.disk_budget_gb
 		ORDER BY (SELECT count(*) FROM instances i3 WHERE i3.host_id = h.id
 		          AND i3.state NOT IN ('DESTROYED','FAILED')) ASC,
 		         h.created_at ASC`,
-		typeID, pinHostID, diskGB, opts.requireImageVersion)
+		typeID, pinHostID, diskGB, opts.requireImageVersion, trusted)
 	if err != nil {
 		return false, err
 	}

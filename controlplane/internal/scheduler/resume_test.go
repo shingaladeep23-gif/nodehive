@@ -197,6 +197,63 @@ func TestNormalCreatePayloadHasNoRestoreKey(t *testing.T) {
 	}
 }
 
+// Quarantine (Track S #5, Q3): a quarantined host receives NO placements, even
+// for normal creates; clearing it restores placement.
+func TestQuarantinedHostGetsNoPlacement(t *testing.T) {
+	st, s := rsetup(t)
+	ctx := context.Background()
+	seedFleet(t, st, `[]`, "ignored")
+	rex(t, st, `UPDATE hosts SET quarantined_at=now() WHERE id=$1`, rhost)
+
+	placed, err := s.placeOne(ctx, rinst, placeOpts{})
+	if err != nil {
+		t.Fatalf("placeOne: %v", err)
+	}
+	if placed {
+		t.Fatal("quarantined host must not receive placements")
+	}
+	rex(t, st, `UPDATE hosts SET quarantined_at=NULL WHERE id=$1`, rhost) // founder-cleared
+	if placed, err := s.placeOne(ctx, rinst, placeOpts{}); err != nil || !placed {
+		t.Fatalf("cleared host must place again: placed=%v err=%v", placed, err)
+	}
+}
+
+// Trusted tier (Track S #6, Q4): a trusted instance places only on an attested
+// host in good standing; a normal instance is unaffected by attestation state.
+func TestTrustedTierConstraint(t *testing.T) {
+	st, s := rsetup(t)
+	ctx := context.Background()
+	seedFleet(t, st, `[]`, "ignored")
+	rex(t, st, `UPDATE instances SET trusted=true WHERE id=$1`, rinst)
+
+	// Host not attested (NULL) -> no placement for a trusted instance.
+	if placed, err := s.placeOne(ctx, rinst, placeOpts{}); err != nil || placed {
+		t.Fatalf("trusted must not place on unattested host: placed=%v err=%v", placed, err)
+	}
+	// Attested but reputation below the bar -> still no.
+	rex(t, st, `UPDATE hosts SET attested_ok=true, reputation=79 WHERE id=$1`, rhost)
+	if placed, err := s.placeOne(ctx, rinst, placeOpts{}); err != nil || placed {
+		t.Fatalf("trusted must not place below the reputation bar: placed=%v err=%v", placed, err)
+	}
+	// Good standing -> places.
+	rex(t, st, `UPDATE hosts SET reputation=100 WHERE id=$1`, rhost)
+	if placed, err := s.placeOne(ctx, rinst, placeOpts{}); err != nil || !placed {
+		t.Fatalf("trusted must place on attested host in good standing: placed=%v err=%v", placed, err)
+	}
+}
+
+// Normal creates ignore attestation state entirely (byte-identical guard).
+func TestNormalCreateIgnoresAttestation(t *testing.T) {
+	st, s := rsetup(t)
+	ctx := context.Background()
+	seedFleet(t, st, `[]`, "ignored")
+	rex(t, st, `UPDATE hosts SET attested_ok=false, reputation=0 WHERE id=$1`, rhost)
+
+	if placed, err := s.placeOne(ctx, rinst, placeOpts{}); err != nil || !placed {
+		t.Fatalf("normal create must ignore attestation: placed=%v err=%v", placed, err)
+	}
+}
+
 func TestCompatClass(t *testing.T) {
 	if got := CompatClass("rtx4090.1x", "img-v2"); got != "rtx4090.1x@img-v2" {
 		t.Fatalf("CompatClass: %s", got)

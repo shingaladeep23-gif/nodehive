@@ -113,6 +113,13 @@ type heartbeatReq struct {
 	PreflightErrors []string        `json:"preflight_errors"`
 	Drift           json.RawMessage `json:"drift"`
 	ImagesOK        []string        `json:"images_ok"`
+	Attestation     *attestationReq `json:"attestation"` // optional (pre-#5 agents omit)
+}
+
+type attestationReq struct {
+	AgentSHA256 string `json:"agent_sha256"`
+	NFTBase     bool   `json:"nft_base"`
+	NFTTenants  bool   `json:"nft_tenants"`
 }
 
 type expectedInstance struct {
@@ -161,6 +168,26 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request, ho
 		hostID, req.AgentVersion, req.WGHandshakeAgeS, req.DiskFreeGB, req.DiskTotalGB, pe, req.Drift, io); err != nil {
 		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
 		return
+	}
+
+	// Track S #5: verify the measured config and store the verdict. Absent
+	// attestation (pre-#5 agents) leaves the columns untouched — never a reset.
+	// The alerter turns attested_ok=false into the Q3 teeth (quarantine + hold).
+	if req.Attestation != nil {
+		ok := req.Attestation.NFTBase && req.Attestation.NFTTenants
+		if ok {
+			// sha allowlist (approved_agents, founder SQL): empty table =
+			// bootstrap mode, any sha passes.
+			var approved bool
+			if err := s.st.Pool.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM approved_agents)
+				OR EXISTS (SELECT 1 FROM approved_agents WHERE sha256=$1)`, req.Attestation.AgentSHA256).Scan(&approved); err == nil {
+				ok = approved
+			}
+		}
+		aj, _ := json.Marshal(req.Attestation)
+		// agent_sha256 (R-37, reserved since 0002) is fed by the same report.
+		_, _ = s.st.Pool.Exec(ctx, `UPDATE hosts SET attestation=$2, attested_ok=$3, attested_at=now(),
+			agent_sha256=$4, updated_at=now() WHERE id=$1`, hostID, aj, ok, req.Attestation.AgentSHA256)
 	}
 
 	// R-15: trust the machine over the phone call — auto-correct the founder's

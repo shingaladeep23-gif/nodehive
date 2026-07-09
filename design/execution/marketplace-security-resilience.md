@@ -69,10 +69,10 @@ Each layer names what it defeats and its status. "DONE" = already built & proven
 |---|-------|---------|--------|
 | L1 | WireGuard transit + SSH host-key pinning (R-28) + zero host inbound | T3 | **DONE** |
 | L2 | Guest-disk LUKS; key never persisted on host SSD (§3) | **T1-disk**, T4-at-rest | **built (off by default)**: data volume + `nodehive-datavol` tool; renter-supplied passphrase |
-| L3 | Client-side-encrypted checkpoints before they leave the guest (§4) | T1-checkpoint, T4 | to build |
+| L3 | Client-side-encrypted checkpoints before they leave the guest (§4) | T1-checkpoint, T4 | **DONE 2026-07-09** (`nodehive-checkpoint`) |
 | L4 | Whole-GPU assignment — host drivers don't touch guest VRAM via normal paths | raises bar on T1-memory | inherent to design |
-| L5 | KYC hosts + agent attestation (signed measured config) + reputation | T1 (deterrence), T7 | to build |
-| L6 | Trusted tier — sensitive workloads route only to attested/high-rep hosts | residual T1 | to build |
+| L5 | KYC hosts + agent attestation (measured config; unsigned by design, §0.3 track-doc correction) + reputation | T1 (deterrence), T7 | **DONE 2026-07-09** |
+| L6 | Trusted tier — sensitive workloads route only to attested/high-rep hosts | residual T1 | **DONE 2026-07-09** |
 | — | sVirt/AppArmor confinement (H2), nft H4/H5/H6, per-tenant disk wipe, egress limits | **T5, T6, T2** | **DONE** |
 
 ### 2.1 The honest ceiling (never paper over)
@@ -224,9 +224,13 @@ passthrough + `nvidia-smi` in guest → **settle GeForce-DDA (laptop yield)** �
    two mockhived hosts; normal path byte-identical when off (tested). Second correction (§0 of the
    track doc): the agent cannot restore into a renter-LUKS volume — zero-knowledge restore is
    renter-driven in-guest; agent-side materialization is reserved for the escrow tier.
-5. **Host attestation + reputation (L5).** Signed measured config in heartbeat; reputation scoring;
-   de-list on drift. Software; integrates with the existing alerter/events.
-6. **Trusted tier routing (L6).** Scheduler constraint keyed on attestation/reputation.
+5. **Host attestation + reputation (L5). DONE 2026-07-09** — measured-config report per
+   heartbeat (agent sha256 + both nft tables; honestly UNSIGNED — correction §0.3 of the track
+   doc: no host-held key proves more than the authenticated channel without a hardware RoT),
+   CP verdict vs the `approved_agents` allowlist, alerter edge applies the Q3 teeth (quarantine
+   + payout hold + reputation −20; founder-SQL cleared via ops/sql/quarantine.sql).
+6. **Trusted tier routing (L6). DONE 2026-07-09** — `trusted` create option; scheduler places
+   only on `attested_ok AND reputation >= 80` non-quarantined hosts; premium row founder-gated (B1).
 
 **Track W (Windows host backend, M4A — now CORE):** proceeds per `m4a-windows-host-platform.md`
 (hvshim/winnet/wgwin/winpreflight + self-serve enroll). Track S subsystems must be designed

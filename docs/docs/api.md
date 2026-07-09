@@ -99,11 +99,15 @@ Revokes the key. `200 {"status": "revoked"}`.
 Body:
 
 ```json
-{"name": "train-7", "ssh_key_id": "…", "instance_type": "rtx4090.1x"}
+{"name": "train-7", "ssh_key_id": "…", "instance_type": "rtx4090.1x", "trusted": false}
 ```
 
 `name` matches `[a-z0-9-]`, max 63 chars. `instance_type` is optional while a
-single class exists. `201` with the instance detail (below), starting in
+single class exists. `trusted` (optional, default `false`) places only on hosts
+that pass continuous integrity checks and are in good standing. This raises the
+bar against a host inspecting a running workload; it does not eliminate it. If
+no such host has capacity, the request fails honestly with `no_capacity`.
+`201` with the instance detail (below), starting in
 `REQUESTED`. `403 quota_exceeded` at your instance limit;
 `404 ssh_key_not_found` for a bad key id.
 
@@ -124,7 +128,7 @@ single class exists. `201` with the instance detail (below), starting in
 ```json
 {"id", "name", "state", "error_message", "instance_type", "ssh_port",
  "ssh_command", "image_version", "host_reachable", "host_key_fingerprints",
- "created_at", "updated_at"}
+ "trusted", "created_at", "updated_at"}
 ```
 
 `ssh_command` is set while RUNNING. `host_key_fingerprints` is the list to

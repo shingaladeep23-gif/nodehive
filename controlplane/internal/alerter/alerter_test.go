@@ -65,6 +65,13 @@ func setWG(t *testing.T, st *store.Store, wg int) {
 	}
 }
 
+func setAttested(t *testing.T, st *store.Store, ok bool) {
+	t.Helper()
+	if _, err := st.Pool.Exec(context.Background(), `UPDATE hosts SET attested_ok=$2, attested_at=now() WHERE id=$1`, host, ok); err != nil {
+		t.Fatalf("set attested: %v", err)
+	}
+}
+
 func setDrift(t *testing.T, st *store.Store, drift string) {
 	t.Helper()
 	if _, err := st.Pool.Exec(context.Background(), `UPDATE hosts SET drift=$2::jsonb WHERE id=$1`, host, drift); err != nil {
@@ -193,6 +200,69 @@ func TestOfflineAlertEdge(t *testing.T) {
 	}
 	if eventCount(t, st, "host.offline_alert") != 1 || subjectsContaining(mc, "offline_alert") != 1 {
 		t.Fatalf("expected 1 offline_alert event+alert; events=%d alerts=%v", eventCount(t, st, "host.offline_alert"), mc.Alerts)
+	}
+}
+
+// Attestation failure (Track S #5): one edge = one event + one mail + the Q3
+// teeth exactly once (quarantine, payout hold, reputation -20). Recovery emits
+// the up event but quarantine/hold persist until founder SQL clears them.
+func TestAttestationFailedEdgeQuarantines(t *testing.T) {
+	st, mc, a := setup(t)
+	ctx := context.Background()
+	seedHost(t, st, "ONLINE", base, 5, 500, 1000, "[]", "[]")
+	setAttested(t, st, false)
+
+	// Two passes: the edge must fire (and decrement reputation) exactly once.
+	if err := a.RunPass(ctx, base.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.RunPass(ctx, base.Add(2*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if got := eventCount(t, st, "host.attestation_failed"); got != 1 {
+		t.Fatalf("attestation_failed must fire once, got %d", got)
+	}
+	if got := subjectsContaining(mc, "attestation_failed"); got != 1 {
+		t.Fatalf("one founder mail expected, got %d (%v)", got, mc.Alerts)
+	}
+	var quarantined *time.Time
+	var hold bool
+	var rep int
+	if err := st.Pool.QueryRow(ctx, `SELECT quarantined_at, payout_hold, reputation FROM hosts WHERE id=$1`, host).
+		Scan(&quarantined, &hold, &rep); err != nil {
+		t.Fatal(err)
+	}
+	if quarantined == nil || !hold || rep != 80 {
+		t.Fatalf("Q3 teeth: quarantined=%v hold=%v reputation=%d (want set/true/80)", quarantined, hold, rep)
+	}
+
+	// Recovery: up event fires, but quarantine + hold persist (founder-cleared).
+	setAttested(t, st, true)
+	if err := a.RunPass(ctx, base.Add(3*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if got := eventCount(t, st, "host.attestation_recovered"); got != 1 {
+		t.Fatalf("attestation_recovered must fire once, got %d", got)
+	}
+	if err := st.Pool.QueryRow(ctx, `SELECT quarantined_at, payout_hold FROM hosts WHERE id=$1`, host).
+		Scan(&quarantined, &hold); err != nil {
+		t.Fatal(err)
+	}
+	if quarantined == nil || !hold {
+		t.Fatal("quarantine + payout hold must persist until founder SQL clears them")
+	}
+}
+
+// A host that has never attested (pre-#5 agent, attested_ok IS NULL) fires no
+// attestation edge — safe rollout.
+func TestNeverAttestedHostSilent(t *testing.T) {
+	st, mc, a := setup(t)
+	seedHost(t, st, "ONLINE", base, 5, 500, 1000, "[]", "[]")
+	if err := a.RunPass(context.Background(), base.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if got := eventCount(t, st, "host.attestation_failed"); got != 0 || mc.AlertCount() != 0 {
+		t.Fatalf("NULL attested_ok must be silent: events=%d alerts=%v", got, mc.Alerts)
 	}
 }
 

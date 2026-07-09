@@ -64,6 +64,7 @@ func (s *Server) handleAdminListHosts(w http.ResponseWriter, r *http.Request) {
 		h.port_block_start, h.disk_budget_gb, h.agent_version, h.agent_sha256,
 		h.last_heartbeat_at, h.wg_handshake_age_s, h.disk_free_gb, h.disk_total_gb,
 		h.preflight_errors, h.drift, h.images_ok, h.wg_pubkey,
+		h.attested_ok, h.quarantined_at, h.payout_hold, h.reputation,
 		(SELECT count(*) FROM instances i WHERE i.host_id=h.id AND i.state NOT IN ('DESTROYED','FAILED')),
 		COALESCE((SELECT json_agg(json_build_object('model', g.model, 'pci_address', g.pci_address, 'status', g.status) ORDER BY g.pci_address)
 		          FROM gpus g WHERE g.host_id=h.id), '[]'::json)
@@ -80,13 +81,17 @@ func (s *Server) handleAdminListHosts(w http.ResponseWriter, r *http.Request) {
 			id, name, status, typeID            string
 			blockStart, budget, activeInstances int
 			agentVersion, agentSHA, wgPubkey    *string
-			hb                                  *time.Time
+			hb, quarantined                     *time.Time
 			wgAge                               *int
 			diskFree, diskTotal                 *float64
 			preflight, drift, imagesOK, gpus    []byte
+			attestedOK                          *bool
+			payoutHold                          bool
+			reputation                          int
 		)
 		if err := rows.Scan(&id, &name, &status, &typeID, &blockStart, &budget, &agentVersion, &agentSHA,
-			&hb, &wgAge, &diskFree, &diskTotal, &preflight, &drift, &imagesOK, &wgPubkey, &activeInstances, &gpus); err != nil {
+			&hb, &wgAge, &diskFree, &diskTotal, &preflight, &drift, &imagesOK, &wgPubkey,
+			&attestedOK, &quarantined, &payoutHold, &reputation, &activeInstances, &gpus); err != nil {
 			httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
 			return
 		}
@@ -102,6 +107,10 @@ func (s *Server) handleAdminListHosts(w http.ResponseWriter, r *http.Request) {
 			"gpus":             json.RawMessage(orEmpty(gpus)),
 			"active_instances": activeInstances,
 			"host_reachable":   domain.HostReachable(hb, wgAge, now),
+			"attested_ok":      attestedOK,
+			"quarantined_at":   quarantined,
+			"payout_hold":      payoutHold,
+			"reputation":       reputation,
 		})
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)

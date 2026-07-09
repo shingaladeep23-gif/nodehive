@@ -20,6 +20,9 @@ type Sources struct {
 	DiskUsage    func() (freeGB, totalGB float64, err error)
 	Preflight    func(ctx context.Context) []string
 	ImagesOK     func() []string
+	// Attestation returns the measured-config report (Track S #5); nil omits
+	// the field entirely (pre-#5 wire shape).
+	Attestation func(ctx context.Context) *wire.Attestation
 }
 
 // Drift accumulates drift entries between heartbeats. mass-orphan-blocked is
@@ -126,6 +129,9 @@ func (b *Beater) beat(ctx context.Context) {
 		if ok := b.Sources.ImagesOK(); ok != nil {
 			req.ImagesOK = ok
 		}
+	}
+	if b.Sources.Attestation != nil {
+		req.Attestation = b.Sources.Attestation(ctx)
 	}
 	expected, err := b.Client.Heartbeat(ctx, req)
 	if err != nil {

@@ -1,4 +1,4 @@
-# Track S 2.1 + 2.2 — Encrypted checkpoint shuttle + resume orchestration
+# Track S 2.1–2.4 — Checkpoint shuttle, resume, attestation, Trusted tier
 
 Date: 2026-07-09. Owner: CTO (agent-executed). Status: EXECUTED — see §6.
 Precedence: sits under `marketplace-security-resilience.md` (§4 checkpoint/resume) and the
@@ -22,6 +22,14 @@ normal create path byte-identical when the features are off (both default OFF).
    the checkpoint ref (`restore_checkpoint`) so the platform tells both sides *what* to resume
    from; agent-side materialization of the ciphertext is reserved for the opt-in escrow tier
    (R-41 Q1), where the platform legitimately holds key material.
+
+3. **"Signed" attestation is honestly a measured-config REPORT.** (Added with 2.3.) On
+   consumer hardware with no root of trust, a signing key held by the host machine proves
+   nothing beyond what the bearer-token-authenticated channel already proves — the same
+   fundamental result as the §3 key-delivery correction. Track S #5 therefore ships an
+   unsigned measured-config report (`attestation` heartbeat field: agent binary sha256 +
+   both nft isolation tables present); its security value is **drift detection + KYC-backed
+   deterrence**, never cryptographic tamper-proofing, and no copy may claim otherwise.
 
 ## 1. 2.1 — guest-side shuttle: `nodehive-checkpoint` (golden image)
 
@@ -70,6 +78,31 @@ placement is unchanged.
 - **Old host returns:** instance no longer in its expectation list ⇒ R1 orphan reconciler
   deletes the stale domain (mass-orphan cap applies); the freed-GPU/orphan overlap window is
   bounded by one reconcile cycle and guarded by the port backstop + CREATE retries.
+
+## 2a. 2.3 — attestation + reputation (Track S #5, Q3/Q4 verdicts applied)
+
+- **Agent:** heartbeat gains optional `attestation` (§0.3): self-sha256 (hashed once at
+  boot), `nft_base` (AuditBase) and `nft_tenants` (new AuditTenants) probed live. Feeds
+  `hosts.agent_sha256` (R-37, reserved since 0002, now populated). mockhived reports a
+  stable sha; `attest-fail` control verb drives the failure path.
+- **CP verdict (heartbeat handler):** `attested_ok = nft tables intact AND sha approved`;
+  the `approved_agents` table is founder SQL like the image registry — empty = bootstrap
+  (any sha passes), first row turns fleet-wide enforcement on. Absent attestation (pre-#5
+  agent) leaves state untouched: safe rollout, nothing fires.
+- **Q3 teeth (alerter, edge-triggered like every other alert):** on a newly-failed edge —
+  quarantine (`quarantined_at`; scheduler places NOTHING on a quarantined host, trusted or
+  not), `payout_hold=true` (the seam Phase-4 payouts consume), reputation −20 (floor 0),
+  event + founder mail. Recovery emits the up event only; quarantine + hold persist until
+  founder SQL (`ops/sql/quarantine.sql`) — auto-clear would let a tampered host silently
+  regain trust by reverting.
+
+## 2b. 2.4 — Trusted tier (Track S #6, Q4: attested consumer hosts only)
+
+`instances.trusted` (create option, documented in the customer API docs with the honest
+framing: raises the bar on live-memory introspection, does not eliminate it). Scheduler
+constraint: `attested_ok IS TRUE AND reputation >= 80` (+ the global quarantine exclusion).
+No capacity ⇒ the existing honest `no_capacity` failure. The premium price row stays
+founder-gated (B1) — no pricing copy shipped.
 
 ## 3. Wire contract (same-PR tax paid here)
 

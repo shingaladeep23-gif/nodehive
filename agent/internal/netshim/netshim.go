@@ -128,6 +128,16 @@ func (s *Shim) AuditBase(ctx context.Context) error {
 	return nil
 }
 
+// AuditTenants asserts the DNAT/tenant table `inet nodehive` exists (the second
+// table of the two-table model). Attestation input (Track S #5): a deleted
+// tenant table means per-instance isolation rules are gone.
+func (s *Shim) AuditTenants(ctx context.Context) error {
+	if _, _, err := s.Run(ctx, "", "nft", "list", "table", "inet", "nodehive"); err != nil {
+		return fmt.Errorf("netshim: nodehive tenant table missing: %w", err)
+	}
+	return nil
+}
+
 // Manager tracks the desired rule set in memory (the ONLY copy — reconcile is
 // persistence, R-20) and rebuilds the table on every change.
 type Manager struct {

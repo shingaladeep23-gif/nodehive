@@ -20,6 +20,10 @@ type createInstanceReq struct {
 	InstanceType string `json:"instance_type"` // always accepted, optional while one class exists (R-03)
 	Name         string `json:"name"`
 	HostID       string `json:"host_id"` // admin-only pin (R-13)
+	// Trusted (Track S #6): place only on attested hosts in good standing.
+	// Honest framing everywhere: raises the bar on live-memory introspection,
+	// does not eliminate it (§2.1 ceiling). Premium pricing is founder-gated (B1).
+	Trusted bool `json:"trusted"`
 }
 
 // POST /v1/instances (§3.1 step 1).
@@ -99,9 +103,9 @@ func (s *Server) handleCreateInstance(w http.ResponseWriter, r *http.Request) {
 		pinArg = &pin
 	}
 	_, err = tx.Exec(r.Context(), `INSERT INTO instances
-		(id, account_id, name, state, instance_type_id, ssh_public_key, requeue_deadline, pinned_host_id)
-		VALUES ($1,$2,$3,'REQUESTED',$4,$5, now() + interval '10 minutes', $6)`,
-		id, p.AccountID, req.Name, typeID, pubKey, pinArg)
+		(id, account_id, name, state, instance_type_id, ssh_public_key, requeue_deadline, pinned_host_id, trusted)
+		VALUES ($1,$2,$3,'REQUESTED',$4,$5, now() + interval '10 minutes', $6, $7)`,
+		id, p.AccountID, req.Name, typeID, pubKey, pinArg, req.Trusted)
 	if err != nil {
 		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
 		return
@@ -170,13 +174,14 @@ func (s *Server) writeInstanceDetail(w http.ResponseWriter, r *http.Request, p p
 		created, updated           time.Time
 		hb                         *time.Time
 		wg                         *int
+		trusted                    bool
 	)
 	err := s.st.Pool.QueryRow(r.Context(), `SELECT i.name, i.state, i.error_message, i.instance_type_id,
-		i.ssh_port, i.image_version, i.host_key_fingerprints, i.created_at, i.updated_at,
+		i.ssh_port, i.image_version, i.host_key_fingerprints, i.created_at, i.updated_at, i.trusted,
 		h.last_heartbeat_at, h.wg_handshake_age_s
 		FROM instances i LEFT JOIN hosts h ON h.id = i.host_id
 		WHERE i.id=$1 AND i.account_id=$2`, id, p.AccountID).
-		Scan(&name, &state, &errMsg, &typeID, &port, &imageVersion, &fps, &created, &updated, &hb, &wg)
+		Scan(&name, &state, &errMsg, &typeID, &port, &imageVersion, &fps, &created, &updated, &trusted, &hb, &wg)
 	if errors.Is(err, pgx.ErrNoRows) {
 		httpx.WriteErr(w, http.StatusNotFound, httpx.CodeNotFound, "instance not found")
 		return
@@ -198,7 +203,8 @@ func (s *Server) writeInstanceDetail(w http.ResponseWriter, r *http.Request, p p
 		"id": id, "name": name, "state": state, "error_message": errMsg,
 		"instance_type": typeID, "ssh_port": port, "ssh_command": sshCommand,
 		"image_version": imageVersion, "host_reachable": domain.HostReachable(hb, wg, time.Now().UTC()),
-		"host_key_fingerprints": fingerprints, "created_at": created, "updated_at": updated,
+		"host_key_fingerprints": fingerprints, "trusted": trusted,
+		"created_at": created, "updated_at": updated,
 	})
 }
 

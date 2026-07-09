@@ -5,8 +5,11 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"flag"
+	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -98,6 +101,7 @@ func main() {
 	}
 
 	client := &wire.Client{BaseURL: cfg.ControlPlaneURL, Token: token}
+	selfSHA := selfSHA256()
 
 	// DEV-ONLY (Windows Development Host Mode): render non-GPU domains so the
 	// real agent runs on a box with no passthrough-capable GPU. Default OFF;
@@ -137,6 +141,16 @@ func main() {
 			DiskUsage:    func() (float64, float64, error) { return disk.Usage(cfg.StateDir) },
 			Preflight:    func(ctx context.Context) []string { return pf.Check(ctx, cfg) },
 			ImagesOK:     sync.OK,
+			// Measured-config attestation (Track S #5): binary hash once at boot
+			// (the binary cannot change under a running process), isolation
+			// tables probed live per heartbeat.
+			Attestation: func(ctx context.Context) *wire.Attestation {
+				return &wire.Attestation{
+					AgentSHA256: selfSHA,
+					NFTBase:     ns.AuditBase(ctx) == nil,
+					NFTTenants:  ns.AuditTenants(ctx) == nil,
+				}
+			},
 		},
 		Drift:         drift,
 		Exp:           exp,
@@ -201,4 +215,26 @@ func wgPubkey(ctx context.Context, iface string) string {
 		return ""
 	}
 	return strings.TrimSpace(out)
+}
+
+// selfSHA256 hashes the agent's own binary (attestation input). Empty string on
+// error: the report then honestly carries no hash rather than a fake one.
+func selfSHA256() string {
+	exe, err := os.Executable()
+	if err != nil {
+		log.Printf("nodehived: self-hash: %v", err)
+		return ""
+	}
+	f, err := os.Open(exe)
+	if err != nil {
+		log.Printf("nodehived: self-hash: %v", err)
+		return ""
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		log.Printf("nodehived: self-hash: %v", err)
+		return ""
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }

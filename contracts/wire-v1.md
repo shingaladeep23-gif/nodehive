@@ -50,6 +50,7 @@ Request:
 | `preflight_errors` | string[] | empty when healthy |
 | `drift` | object[] | `{instance_id?, kind}`; kinds: `vm-shut-off`, `vm-missing`, `vm-unreachable`, `orphan-cleaned`, `port-conflict`, `mass-orphan-blocked` |
 | `images_ok` | string[] | image filenames present + sha-verified |
+| `attestation` | object? | Track S #5 measured config: `{agent_sha256, nft_base, nft_tenants}`. Optional — pre-#5 agents omit it and the CP leaves attestation state untouched. Unsigned by design: on consumer hardware with no root of trust, a host-held signing key adds nothing over the authenticated channel (drift detection + KYC deterrence, not tamper-proof). |
 
 Response 200 — **MANDATORY full expectation list, never `{}`, never a delta** (R-08):
 

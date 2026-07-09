@@ -4,7 +4,7 @@
 // fingerprints) plus the merged failure-mode vocabulary as a control file:
 //
 //	fail-create-once | fail-create-always | ack-then-die | duplicate-result |
-//	slow-create:<s>  | report-drift:<kind>
+//	slow-create:<s>  | report-drift:<kind> | attest-fail
 //
 // The control file is re-read at each command dispatch so tests flip modes
 // mid-run. Embeddable in-process (TE-0) or via cmd/mockhived.
@@ -196,6 +196,15 @@ func (a *Agent) heartbeat(ctx context.Context) error {
 	if drift == nil {
 		drift = []driftEntry{}
 	}
+	// Measured-config attestation (Track S #5): healthy by default; the
+	// attest-fail control verb reports a damaged isolation table so tests can
+	// drive the quarantine path.
+	attestOK := true
+	for _, v := range a.plan() {
+		if v == "attest-fail" {
+			attestOK = false
+		}
+	}
 	body := map[string]any{
 		"agent_version":      a.cfg.AgentVersion,
 		"running_vms":        running,
@@ -205,6 +214,11 @@ func (a *Agent) heartbeat(ctx context.Context) error {
 		"preflight_errors":   []string{},
 		"drift":              drift,
 		"images_ok":          []string{"nodehive-ubuntu2404-nv550-v1.qcow2"},
+		"attestation": map[string]any{
+			"agent_sha256": "mockhived-stable-sha256",
+			"nft_base":     attestOK,
+			"nft_tenants":  true,
+		},
 	}
 	var resp struct {
 		ExpectedInstances *[]json.RawMessage `json:"expected_instances"`

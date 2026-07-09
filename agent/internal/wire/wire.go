@@ -46,6 +46,19 @@ type DriftEntry struct {
 	Kind       string `json:"kind"` // vm-shut-off|vm-missing|vm-unreachable|orphan-cleaned|port-conflict|mass-orphan-blocked
 }
 
+// Attestation is the measured-config report (Track S #5): what the agent can
+// honestly measure about its own integrity, sent over the already-authenticated
+// channel. It is deliberately NOT signed — on consumer hardware without a root
+// of trust, a host-held signing key adds nothing beyond the bearer token (the
+// same fundamental result as the §3 key-delivery correction; recorded in
+// design/execution/track-s-checkpoint-resume.md §0.3). Value: drift detection
+// + KYC-backed deterrence, never a cryptographic tamper-proof.
+type Attestation struct {
+	AgentSHA256 string `json:"agent_sha256"` // sha256 of the running agent binary
+	NFTBase     bool   `json:"nft_base"`     // inet nodehive_base present + intact
+	NFTTenants  bool   `json:"nft_tenants"`  // inet nodehive (DNAT/tenant table) present
+}
+
 type HeartbeatRequest struct {
 	AgentVersion    string       `json:"agent_version"`
 	RunningVMs      []string     `json:"running_vms"`
@@ -55,6 +68,9 @@ type HeartbeatRequest struct {
 	PreflightErrors []string     `json:"preflight_errors"`
 	Drift           []DriftEntry `json:"drift"`
 	ImagesOK        []string     `json:"images_ok"`
+	// Attestation is optional (omitted by pre-#5 agents; the control plane then
+	// leaves the host's attestation state untouched).
+	Attestation *Attestation `json:"attestation,omitempty"`
 }
 
 type ExpectedInstance struct {
