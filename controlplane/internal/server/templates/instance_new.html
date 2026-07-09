@@ -27,6 +27,12 @@
   </label>
   <!-- copy-ok:durability-negation -->
   <p class="muted">Your instance disk is NOT backed up. Everything on it is gone when the instance is destroyed.</p>
+  {{if gt .Data.DataDiskGB 0}}
+  <p class="muted">Your instance includes a {{.Data.DataDiskGB}} GB data volume that YOU encrypt with a passphrase
+  only you know — run <code>sudo nodehive-datavol init</code> after your first login. Powered off, that volume is
+  ciphertext to everyone, including the machine's owner and NodeHive. Lose the passphrase and no one, including
+  NodeHive, can get the data back.</p>
+  {{end}}
   <p class="form-error" role="alert"></p>
   <button type="submit">Create instance</button>
 </form>

@@ -128,7 +128,7 @@ no such host has capacity, the request fails honestly with `no_capacity`.
 ```json
 {"id", "name", "state", "error_message", "instance_type", "ssh_port",
  "ssh_command", "image_version", "host_reachable", "host_key_fingerprints",
- "trusted", "created_at", "updated_at"}
+ "trusted", "data_disk_gb", "created_at", "updated_at"}
 ```
 
 `ssh_command` is set while RUNNING. `host_key_fingerprints` is the list to

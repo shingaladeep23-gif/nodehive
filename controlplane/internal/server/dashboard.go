@@ -258,9 +258,10 @@ func (s *Server) handlePageInstanceNew(w http.ResponseWriter, r *http.Request) {
 	krows.Close()
 	d := s.page(r, "Create instance")
 	d.Data = struct {
-		Types []typeRow
-		Keys  []keyRow
-	}{types, keys}
+		Types      []typeRow
+		Keys       []keyRow
+		DataDiskGB int // fleet data-volume default (Δ2); 0 hides the copy
+	}{types, keys, s.sched.DataVolumeGB()}
 	s.renderPage(w, "instance_new", d)
 }
 
@@ -277,12 +278,13 @@ func (s *Server) handlePageInstanceDetail(w http.ResponseWriter, r *http.Request
 		hb            *time.Time
 		wg            *int
 	)
+	var dataDisk *int
 	err := s.st.Pool.QueryRow(r.Context(), `SELECT i.name, i.state, i.error_message, i.instance_type_id,
-		i.ssh_port, i.host_key_fingerprints, i.created_at, i.host_id IS NOT NULL,
+		i.ssh_port, i.host_key_fingerprints, i.created_at, i.host_id IS NOT NULL, i.data_disk_gb,
 		h.last_heartbeat_at, h.wg_handshake_age_s
 		FROM instances i LEFT JOIN hosts h ON h.id = i.host_id
 		WHERE i.id=$1 AND i.account_id=$2`, id, p.AccountID).
-		Scan(&name, &state, &errMsg, &typeID, &port, &fps, &created, &hasHost, &hb, &wg)
+		Scan(&name, &state, &errMsg, &typeID, &port, &fps, &created, &hasHost, &dataDisk, &hb, &wg)
 	if errors.Is(err, pgx.ErrNoRows) {
 		http.NotFound(w, r)
 		return
@@ -309,6 +311,7 @@ func (s *Server) handlePageInstanceDetail(w http.ResponseWriter, r *http.Request
 		ShowUnreachable, Transitional       bool
 		CanReboot, CanDelete                bool
 		ConfirmWord                         string
+		DataDiskGB                          int // stamped size (Δ2); 0 hides the copy
 	}{
 		ID: id, ShortID: shortID(id), State: state, Type: typeID,
 		Age:          ageStr(now.Sub(created)),
@@ -319,6 +322,9 @@ func (s *Server) handlePageInstanceDetail(w http.ResponseWriter, r *http.Request
 		Transitional: transitional,
 		CanReboot:    state == domain.StateRunning,
 		CanDelete:    state != domain.StateDestroyed,
+	}
+	if dataDisk != nil {
+		det.DataDiskGB = *dataDisk
 	}
 	if name != nil {
 		det.Name = *name

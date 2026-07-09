@@ -15,9 +15,11 @@ import (
 	"nodehive/controlplane/internal/store"
 )
 
-// Nudger is the scheduler seam (inline placement after create).
+// Nudger is the scheduler seam (inline placement after create; fleet
+// data-volume default for availability math + dashboard copy, Δ2).
 type Nudger interface {
 	Nudge(instanceID, pinHostID string)
+	DataVolumeGB() int
 }
 
 type Config struct {

@@ -23,6 +23,14 @@ unreachable hours are credited on your weekly statement.</div>
    <a href="#" role="button" class="secondary" data-copy="#ssh-cmd">copy</a></p>
 <p class="muted">Long sessions: add <code>-o ServerAliveInterval=30</code> to your ssh command.</p>
 
+{{if gt .Data.DataDiskGB 0}}
+<h3>Encrypted data volume ({{.Data.DataDiskGB}} GB)</h3>
+<p class="muted">First login: <code>sudo nodehive-datavol init</code> encrypts and mounts it at <code>/data</code>
+with a passphrase only you know. After a reboot or a resume on a new host, unlock it again with
+<code>sudo nodehive-datavol open</code>. Keep your work — and your job's checkpoints
+(<code>nodehive-checkpoint</code>) — under <code>/data</code>.</p>
+{{end}}
+
 <h3>Host key fingerprints</h3>
 {{if .Data.Fingerprints}}
 <p>Verify one of these fingerprints when ssh asks on first connect:</p>

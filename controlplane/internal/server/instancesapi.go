@@ -175,13 +175,14 @@ func (s *Server) writeInstanceDetail(w http.ResponseWriter, r *http.Request, p p
 		hb                         *time.Time
 		wg                         *int
 		trusted                    bool
+		dataDisk                   *int
 	)
 	err := s.st.Pool.QueryRow(r.Context(), `SELECT i.name, i.state, i.error_message, i.instance_type_id,
-		i.ssh_port, i.image_version, i.host_key_fingerprints, i.created_at, i.updated_at, i.trusted,
+		i.ssh_port, i.image_version, i.host_key_fingerprints, i.created_at, i.updated_at, i.trusted, i.data_disk_gb,
 		h.last_heartbeat_at, h.wg_handshake_age_s
 		FROM instances i LEFT JOIN hosts h ON h.id = i.host_id
 		WHERE i.id=$1 AND i.account_id=$2`, id, p.AccountID).
-		Scan(&name, &state, &errMsg, &typeID, &port, &imageVersion, &fps, &created, &updated, &trusted, &hb, &wg)
+		Scan(&name, &state, &errMsg, &typeID, &port, &imageVersion, &fps, &created, &updated, &trusted, &dataDisk, &hb, &wg)
 	if errors.Is(err, pgx.ErrNoRows) {
 		httpx.WriteErr(w, http.StatusNotFound, httpx.CodeNotFound, "instance not found")
 		return
@@ -203,7 +204,7 @@ func (s *Server) writeInstanceDetail(w http.ResponseWriter, r *http.Request, p p
 		"id": id, "name": name, "state": state, "error_message": errMsg,
 		"instance_type": typeID, "ssh_port": port, "ssh_command": sshCommand,
 		"image_version": imageVersion, "host_reachable": domain.HostReachable(hb, wg, time.Now().UTC()),
-		"host_key_fingerprints": fingerprints, "trusted": trusted,
+		"host_key_fingerprints": fingerprints, "trusted": trusted, "data_disk_gb": dataDisk,
 		"created_at": created, "updated_at": updated,
 	})
 }
@@ -363,15 +364,18 @@ func (s *Server) handleRebootInstance(w http.ResponseWriter, r *http.Request) {
 // available_count = AVAILABLE GPU slots on hosts passing the scheduler
 // eligibility filter (Backend plan Q3 formula, flagged for CTO confirmation).
 func (s *Server) handleInstanceTypes(w http.ResponseWriter, r *http.Request) {
+	// Mirrors the scheduler filter: data volumes count against the budget (Δ2)
+	// and quarantined hosts are not available capacity (Track S #5).
 	rows, err := s.st.Pool.Query(r.Context(), `SELECT t.id, t.gpu_model, t.vcpus, t.ram_mb, t.disk_gb, t.price_usd_hour,
 		COALESCE((SELECT count(*) FROM gpus g JOIN hosts h ON h.id = g.host_id
 		  WHERE g.status='AVAILABLE' AND h.status='ONLINE' AND h.instance_type_id = t.id
 		    AND h.last_heartbeat_at > now() - interval '60 seconds'
 		    AND COALESCE(h.disk_free_gb,0) > 75
-		    AND COALESCE((SELECT SUM(t2.disk_gb) FROM instances i2 JOIN instance_types t2 ON t2.id=i2.instance_type_id
-		                  WHERE i2.host_id=h.id AND i2.state NOT IN ('DESTROYED','FAILED')),0) + t.disk_gb <= h.disk_budget_gb
+		    AND h.quarantined_at IS NULL
+		    AND COALESCE((SELECT SUM(t2.disk_gb + COALESCE(i2.data_disk_gb,0)) FROM instances i2 JOIN instance_types t2 ON t2.id=i2.instance_type_id
+		                  WHERE i2.host_id=h.id AND i2.state NOT IN ('DESTROYED','FAILED')),0) + t.disk_gb + $1 <= h.disk_budget_gb
 		), 0) AS available_count
-		FROM instance_types t ORDER BY t.id`)
+		FROM instance_types t ORDER BY t.id`, s.sched.DataVolumeGB())
 	if err != nil {
 		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
 		return

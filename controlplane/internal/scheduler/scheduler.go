@@ -32,6 +32,10 @@ func New(st *store.Store, interval time.Duration) *Scheduler {
 	return &Scheduler{St: st, Interval: interval, nudge: make(chan nudgeReq, 64)}
 }
 
+// DataVolumeGB exposes the fleet data-volume default to the HTTP layer
+// (availability math + dashboard copy) — the server.Nudger seam.
+func (s *Scheduler) DataVolumeGB() int { return s.DataDiskGB }
+
 // Nudge triggers an inline placement attempt for one instance (create path).
 // pinHostID is honored only when the API layer verified is_admin (R-13); a pin
 // is not persisted — on process restart a pinned-but-unplaced instance falls
@@ -130,13 +134,23 @@ func (s *Scheduler) placeOne(ctx context.Context, instanceID string, opts placeO
 		delReq, trusted         bool
 		pinned                  *string
 		resumeImage, resumeCkpt *string
+		stampedDataDisk         *int
 	)
 	err := s.St.Pool.QueryRow(ctx, `SELECT i.state, i.instance_type_id, i.ssh_public_key, i.delete_requested,
-		i.trusted, i.pinned_host_id::text, i.resume_image_version, i.resume_checkpoint, t.vcpus, t.ram_mb, t.disk_gb
+		i.trusted, i.pinned_host_id::text, i.resume_image_version, i.resume_checkpoint, i.data_disk_gb,
+		t.vcpus, t.ram_mb, t.disk_gb
 		FROM instances i JOIN instance_types t ON t.id=i.instance_type_id WHERE i.id=$1`, instanceID).
-		Scan(&state, &typeID, &sshKey, &delReq, &trusted, &pinned, &resumeImage, &resumeCkpt, &vcpus, &ramMB, &diskGB)
+		Scan(&state, &typeID, &sshKey, &delReq, &trusted, &pinned, &resumeImage, &resumeCkpt, &stampedDataDisk,
+			&vcpus, &ramMB, &diskGB)
 	if err != nil {
 		return false, err
+	}
+	// Data-volume size: a re-placed instance (requeue/resume) keeps its stamped
+	// size even if the fleet default has since changed; first placement takes
+	// the fleet default. 0 = no data volume (pre-Δ2 behavior).
+	dataDiskGB := s.DataDiskGB
+	if stampedDataDisk != nil {
+		dataDiskGB = *stampedDataDisk
 	}
 	// A resume-pending row (Track S #4) carries its own placement constraint: the
 	// origin image. An explicit PlaceResume call overrides; normal rows have NULL
@@ -197,13 +211,15 @@ func (s *Scheduler) placeOne(ctx context.Context, instanceID string, opts placeO
 		  -- Trusted tier ($5, Track S #6 / Q4): only attested hosts in good
 		  -- standing. false (normal create, the default) is a no-op.
 		  AND ( $5 = false OR (h.attested_ok IS TRUE AND h.reputation >= 80) )
-		  AND COALESCE((SELECT SUM(t2.disk_gb) FROM instances i2
+		  -- R-15 disk clause: OS disks + stamped data volumes (Δ2) of active
+		  -- instances, plus this instance's own OS + data disk.
+		  AND COALESCE((SELECT SUM(t2.disk_gb + COALESCE(i2.data_disk_gb, 0)) FROM instances i2
 		                JOIN instance_types t2 ON t2.id = i2.instance_type_id
 		                WHERE i2.host_id = h.id AND i2.state NOT IN ('DESTROYED','FAILED')), 0) + $3 <= h.disk_budget_gb
 		ORDER BY (SELECT count(*) FROM instances i3 WHERE i3.host_id = h.id
 		          AND i3.state NOT IN ('DESTROYED','FAILED')) ASC,
 		         h.created_at ASC`,
-		typeID, pinHostID, diskGB, opts.requireImageVersion, trusted)
+		typeID, pinHostID, diskGB+dataDiskGB, opts.requireImageVersion, trusted)
 	if err != nil {
 		return false, err
 	}
@@ -223,7 +239,7 @@ func (s *Scheduler) placeOne(ctx context.Context, instanceID string, opts placeO
 		restoreCkpt = *resumeCkpt
 	}
 	for _, c := range cands {
-		placed, err := s.allocate(ctx, instanceID, c, imageVersion, sshKey, restoreCkpt, vcpus, ramMB, diskGB)
+		placed, err := s.allocate(ctx, instanceID, c, imageVersion, sshKey, restoreCkpt, vcpus, ramMB, diskGB, dataDiskGB)
 		if err != nil {
 			log.Printf("scheduler: allocate on %s: %v (trying next host)", c.hostID, err)
 			continue
@@ -237,8 +253,9 @@ func (s *Scheduler) placeOne(ctx context.Context, instanceID string, opts placeO
 
 // allocate is the single allocation transaction of §2.1 scheduler step 6.
 // restoreCheckpoint, when non-empty, rides the CREATE payload (resume re-place);
-// empty keeps the payload byte-identical to a normal create.
-func (s *Scheduler) allocate(ctx context.Context, instanceID string, c candidate, imageVersion, sshKey, restoreCheckpoint string, vcpus, ramMB, diskGB int) (bool, error) {
+// empty keeps the payload byte-identical to a normal create. dataDiskGB is
+// stamped on the row (budget accounting + resume-size stability, Δ2).
+func (s *Scheduler) allocate(ctx context.Context, instanceID string, c candidate, imageVersion, sshKey, restoreCheckpoint string, vcpus, ramMB, diskGB, dataDiskGB int) (bool, error) {
 	tx, err := s.St.Pool.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -280,9 +297,9 @@ func (s *Scheduler) allocate(ctx context.Context, instanceID string, c candidate
 	}
 	tag, err := tx.Exec(ctx, `UPDATE instances
 		SET state='SCHEDULED', host_id=$2, gpu_id=$3, ssh_port=$4, image_version=$5,
-		    placement_attempts=placement_attempts+1, updated_at=now()
+		    data_disk_gb=$6, placement_attempts=placement_attempts+1, updated_at=now()
 		WHERE id=$1 AND state='REQUESTED'`,
-		instanceID, c.hostID, gpuID, port, imageVersion)
+		instanceID, c.hostID, gpuID, port, imageVersion, dataDiskGB)
 	if err != nil {
 		return false, err
 	}
@@ -301,7 +318,7 @@ func (s *Scheduler) allocate(ctx context.Context, instanceID string, c candidate
 		"vcpus":           vcpus,
 		"ram_mb":          ramMB,
 		"disk_gb":         diskGB,
-		"data_disk_gb":    s.DataDiskGB,
+		"data_disk_gb":    dataDiskGB,
 	}
 	if restoreCheckpoint != "" {
 		payload["restore_checkpoint"] = restoreCheckpoint

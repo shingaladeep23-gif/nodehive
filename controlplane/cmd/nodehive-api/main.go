@@ -61,10 +61,10 @@ func main() {
 	}
 
 	sched := scheduler.New(st, 15*time.Second)
-	// NH_DATA_DISK_GB > 0 attaches a per-VM encrypted data volume (renter holds
-	// the LUKS passphrase; see design/execution/marketplace-security-resilience.md).
-	// 0 (default) keeps the pre-feature single-disk domain.
-	if n, err := strconv.Atoi(env("NH_DATA_DISK_GB", "0")); err == nil && n > 0 {
+	// NH_DATA_DISK_GB attaches a per-VM encrypted data volume (renter holds the
+	// LUKS passphrase; see design/execution/marketplace-security-resilience.md).
+	// Default ON at 100 GB since Track S 2.5 (Δ2); set 0 to disable fleet-wide.
+	if n, err := strconv.Atoi(env("NH_DATA_DISK_GB", "100")); err == nil && n > 0 {
 		sched.DataDiskGB = n
 	}
 	swp := sweeper.New(st, 15*time.Second)

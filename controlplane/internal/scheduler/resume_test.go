@@ -254,6 +254,55 @@ func TestNormalCreateIgnoresAttestation(t *testing.T) {
 	}
 }
 
+// Δ2 (encryption default-ON): the data volume is stamped on the row, rides the
+// CREATE payload, and counts against the R-15 disk budget.
+func TestDataDiskStampedAndBudgeted(t *testing.T) {
+	st, s := rsetup(t)
+	ctx := context.Background()
+	seedFleet(t, st, `[]`, "ignored")
+	s.DataDiskGB = 100
+
+	// Budget too small for OS disk + data volume -> no placement.
+	// (rtx4090.1x OS disk from migrations; budget = OS+50 leaves <100 for data.)
+	var osDisk int
+	if err := st.Pool.QueryRow(ctx, `SELECT disk_gb FROM instance_types WHERE id='rtx4090.1x'`).Scan(&osDisk); err != nil {
+		t.Fatal(err)
+	}
+	rex(t, st, `UPDATE hosts SET disk_budget_gb=$2 WHERE id=$1`, rhost, osDisk+50)
+	if placed, err := s.placeOne(ctx, rinst, placeOpts{}); err != nil || placed {
+		t.Fatalf("data volume must count against the disk budget: placed=%v err=%v", placed, err)
+	}
+
+	// Budget fits both -> placed, size stamped, payload carries it.
+	rex(t, st, `UPDATE hosts SET disk_budget_gb=$2 WHERE id=$1`, rhost, osDisk+100)
+	if placed, err := s.placeOne(ctx, rinst, placeOpts{}); err != nil || !placed {
+		t.Fatalf("placeOne: placed=%v err=%v", placed, err)
+	}
+	if got := rstr(t, st, `SELECT data_disk_gb::text FROM instances WHERE id=$1`, rinst); got != "100" {
+		t.Fatalf("data_disk_gb must be stamped, got %s", got)
+	}
+	if got := rstr(t, st, `SELECT payload->>'data_disk_gb' FROM commands WHERE instance_id=$1`, rinst); got != "100" {
+		t.Fatalf("payload data_disk_gb: %s", got)
+	}
+}
+
+// A re-placed instance keeps its stamped data-volume size even if the fleet
+// default changed (resume restores into an equal-sized volume).
+func TestDataDiskStableAcrossReplace(t *testing.T) {
+	st, s := rsetup(t)
+	ctx := context.Background()
+	seedFleet(t, st, `[]`, "ignored")
+	rex(t, st, `UPDATE instances SET data_disk_gb=100 WHERE id=$1`, rinst)
+	s.DataDiskGB = 250 // fleet default moved on
+
+	if placed, err := s.placeOne(ctx, rinst, placeOpts{}); err != nil || !placed {
+		t.Fatalf("placeOne: placed=%v err=%v", placed, err)
+	}
+	if got := rstr(t, st, `SELECT payload->>'data_disk_gb' FROM commands WHERE instance_id=$1`, rinst); got != "100" {
+		t.Fatalf("re-place must keep the stamped size, got %s", got)
+	}
+}
+
 func TestCompatClass(t *testing.T) {
 	if got := CompatClass("rtx4090.1x", "img-v2"); got != "rtx4090.1x@img-v2" {
 		t.Fatalf("CompatClass: %s", got)
