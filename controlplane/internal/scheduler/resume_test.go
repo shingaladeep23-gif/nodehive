@@ -143,6 +143,60 @@ func TestNormalPlacementUnaffectedByCompatFilter(t *testing.T) {
 	}
 }
 
+// Column-driven resume (Track S #4): a REQUESTED row whose resume columns are
+// stamped by the sweeper is placed by the NORMAL scheduler pass under the origin-
+// image constraint, and its CREATE payload carries restore_checkpoint.
+func TestResumeColumnsDrivePlacementAndPayload(t *testing.T) {
+	st, s := rsetup(t)
+	ctx := context.Background()
+	seedFleet(t, st, `["origin-img","current-img"]`, "origin-img")
+	rex(t, st, `UPDATE instances SET resume_image_version='origin-img', resume_checkpoint='checkpoints/nh-00000000/' WHERE id=$1`, rinst)
+
+	placed, err := s.placeOne(ctx, rinst, placeOpts{}) // plain ticker-pass call
+	if err != nil {
+		t.Fatalf("placeOne: %v", err)
+	}
+	if !placed {
+		t.Fatal("resume-pending row should place on the compatible host")
+	}
+	if got := rstr(t, st, `SELECT image_version FROM instances WHERE id=$1`, rinst); got != "origin-img" {
+		t.Fatalf("resume must stamp the ORIGIN image, got %s", got)
+	}
+	if got := rstr(t, st, `SELECT payload->>'restore_checkpoint' FROM commands WHERE instance_id=$1`, rinst); got != "checkpoints/nh-00000000/" {
+		t.Fatalf("CREATE payload restore_checkpoint: %s", got)
+	}
+}
+
+// Column-driven resume respects the compat filter via the ticker pass too.
+func TestResumeColumnsRejectIncompatibleHost(t *testing.T) {
+	st, s := rsetup(t)
+	ctx := context.Background()
+	seedFleet(t, st, `["current-img"]`, "origin-img")
+	rex(t, st, `UPDATE instances SET resume_image_version='origin-img', resume_checkpoint='checkpoints/nh-00000000/' WHERE id=$1`, rinst)
+
+	placed, err := s.placeOne(ctx, rinst, placeOpts{})
+	if err != nil {
+		t.Fatalf("placeOne: %v", err)
+	}
+	if placed {
+		t.Fatal("resume-pending row must not place onto a host missing the origin image")
+	}
+}
+
+// Byte-identical guard: a normal create's payload has NO restore_checkpoint key.
+func TestNormalCreatePayloadHasNoRestoreKey(t *testing.T) {
+	st, s := rsetup(t)
+	ctx := context.Background()
+	seedFleet(t, st, `[]`, "ignored")
+
+	if placed, err := s.placeOne(ctx, rinst, placeOpts{}); err != nil || !placed {
+		t.Fatalf("placeOne: placed=%v err=%v", placed, err)
+	}
+	if got := rstr(t, st, `SELECT (payload ? 'restore_checkpoint')::text FROM commands WHERE instance_id=$1`, rinst); got != "false" {
+		t.Fatalf("normal CREATE payload must not contain restore_checkpoint, got key-present=%s", got)
+	}
+}
+
 func TestCompatClass(t *testing.T) {
 	if got := CompatClass("rtx4090.1x", "img-v2"); got != "rtx4090.1x@img-v2" {
 		t.Fatalf("CompatClass: %s", got)

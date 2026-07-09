@@ -61,7 +61,11 @@ type env struct {
 	gate *outageGate
 }
 
-func startEnv(t *testing.T) *env {
+func startEnv(t *testing.T) *env { return startEnvWith(t) }
+
+// startEnvWith boots the monolith with harness options (no options = production
+// defaults, so the shared-path tests stay byte-identical).
+func startEnvWith(t *testing.T, opts ...harness.BootOpt) *env {
 	t.Helper()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
@@ -71,7 +75,7 @@ func startEnv(t *testing.T) *env {
 	if err := harness.ResetSchema(ctx, dsn); err != nil {
 		t.Fatalf("reset schema: %v", err)
 	}
-	he, err := harness.Boot(ctx, dsn, migrationsDir(t), "gw.nodehive.io", 250*time.Millisecond)
+	he, err := harness.Boot(ctx, dsn, migrationsDir(t), "gw.nodehive.io", 250*time.Millisecond, opts...)
 	if err != nil {
 		t.Fatalf("boot: %v", err)
 	}

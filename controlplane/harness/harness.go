@@ -29,9 +29,19 @@ type Env struct {
 	cancel  context.CancelFunc
 }
 
+// BootOpt tweaks the assembled monolith; no options = production defaults
+// (resume off), so existing tests are byte-identical.
+type BootOpt func(*scheduler.Scheduler, *sweeper.Sweeper)
+
+// WithResume enables the Track S #4 resume step (the NH_RESUME_AFTER_S seam);
+// renter notices land in the Capture mailer.
+func WithResume(after time.Duration) BootOpt {
+	return func(_ *scheduler.Scheduler, swp *sweeper.Sweeper) { swp.ResumeAfter = after }
+}
+
 // Boot opens the DB, applies migrations, and starts scheduler + sweeper at the
 // given tick. GatewayHost matches the §2.1 ssh_command contract.
-func Boot(ctx context.Context, dsn, migrationsDir, gatewayHost string, tick time.Duration) (*Env, error) {
+func Boot(ctx context.Context, dsn, migrationsDir, gatewayHost string, tick time.Duration, opts ...BootOpt) (*Env, error) {
 	st, err := store.Open(ctx, dsn)
 	if err != nil {
 		return nil, err
@@ -42,6 +52,10 @@ func Boot(ctx context.Context, dsn, migrationsDir, gatewayHost string, tick time
 	mail := &mailer.Capture{}
 	sched := scheduler.New(st, tick)
 	swp := sweeper.New(st, tick)
+	swp.Mail = mail
+	for _, o := range opts {
+		o(sched, swp)
+	}
 	runCtx, cancel := context.WithCancel(ctx)
 	go sched.Run(runCtx)
 	go swp.Run(runCtx)

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"nodehive/controlplane/internal/mailer"
 	"nodehive/controlplane/internal/store"
 )
 
@@ -168,6 +169,118 @@ func TestSweeperProvisioningHeldBefore30min(t *testing.T) {
 	}
 	if got := str(t, st, `SELECT state FROM instances WHERE id=$1`, inst); got != "PROVISIONING" {
 		t.Fatalf("must hold PROVISIONING at 29min, got %s", got)
+	}
+}
+
+// Track S #4 resume (stepResumeHostLoss): RUNNING instance on a host silent
+// longer than ResumeAfter -> re-REQUESTED with the resume columns stamped, GPU
+// freed, in-flight command failed, event + renter notice emitted.
+func TestSweeperResumeHostLoss(t *testing.T) {
+	st, s := setup(t)
+	ctx := context.Background()
+	s.ResumeAfter = 5 * time.Minute
+	capt := &mailer.Capture{}
+	s.Mail = capt
+	seedAccount(t, st)
+	seedHost(t, st, "ONLINE", base, 20000)
+	seedGPU(t, st, "ALLOCATED")
+	ex(t, st, `INSERT INTO instances (id, account_id, name, state, instance_type_id, image_version, ssh_public_key, host_id, gpu_id, ssh_port, placement_attempts, pinned_host_id)
+		VALUES ($1,$2,'my-vm','RUNNING','rtx4090.1x','img-v1','k',$3,$4,20000,2,$3)`, inst, acct, host, gpu)
+	// In-flight REBOOT held by the dead host: must be failed so the one-in-flight
+	// slot frees for the resume CREATE.
+	ex(t, st, `INSERT INTO commands (id, host_id, instance_id, type, payload, status, max_attempts, acked_at)
+		VALUES ($1,$2,$3,'REBOOT_VM','{}','ACKED',3,$4)`, cmd, host, inst, base)
+
+	if err := s.RunPass(ctx, base.Add(6*time.Minute)); err != nil {
+		t.Fatalf("RunPass: %v", err)
+	}
+
+	if got := str(t, st, `SELECT state FROM instances WHERE id=$1`, inst); got != "REQUESTED" {
+		t.Fatalf("RUNNING on dead host should re-REQUEST, got %s", got)
+	}
+	if got := str(t, st, `SELECT resume_image_version FROM instances WHERE id=$1`, inst); got != "img-v1" {
+		t.Fatalf("resume_image_version should pin the origin image, got %s", got)
+	}
+	if got := str(t, st, `SELECT resume_checkpoint FROM instances WHERE id=$1`, inst); got != "checkpoints/nh-00000000/" {
+		t.Fatalf("resume_checkpoint prefix wrong: %s", got)
+	}
+	if got := str(t, st, `SELECT host_id::text FROM instances WHERE id=$1`, inst); got != "<null>" {
+		t.Fatalf("host should be cleared, got %s", got)
+	}
+	if got := str(t, st, `SELECT pinned_host_id::text FROM instances WHERE id=$1`, inst); got != "<null>" {
+		t.Fatalf("R-13 pin must not survive a resume (would pin to the dead host), got %s", got)
+	}
+	if got := str(t, st, `SELECT placement_attempts::text FROM instances WHERE id=$1`, inst); got != "0" {
+		t.Fatalf("placement budget must reset for the resume, got %s", got)
+	}
+	if got := str(t, st, `SELECT status FROM gpus WHERE id=$1`, gpu); got != "AVAILABLE" {
+		t.Fatalf("GPU should be freed, got %s", got)
+	}
+	if got := str(t, st, `SELECT status FROM commands WHERE id=$1`, cmd); got != "FAILED" {
+		t.Fatalf("in-flight command must fail, got %s", got)
+	}
+	if got := str(t, st, `SELECT error_message FROM commands WHERE id=$1`, cmd); got != "host_offline_resume" {
+		t.Fatalf("command error: %s", got)
+	}
+	var events int
+	_ = st.Pool.QueryRow(ctx, `SELECT count(*) FROM events WHERE entity_id=$1 AND event_type='instance.resuming'`, inst).Scan(&events)
+	if events != 1 {
+		t.Fatalf("expected 1 instance.resuming event, got %d", events)
+	}
+	if capt.ResumeNoticeCount() != 1 {
+		t.Fatalf("expected 1 renter resume notice, got %d", capt.ResumeNoticeCount())
+	}
+	// Idempotent: a second pass finds no RUNNING row; nothing double-fires.
+	if err := s.RunPass(ctx, base.Add(7*time.Minute)); err != nil {
+		t.Fatalf("second RunPass: %v", err)
+	}
+	_ = st.Pool.QueryRow(ctx, `SELECT count(*) FROM events WHERE entity_id=$1 AND event_type='instance.resuming'`, inst).Scan(&events)
+	if events != 1 {
+		t.Fatalf("resume must not double-fire, got %d events", events)
+	}
+}
+
+// Flag off (default): a RUNNING instance on a dead host is left alone — the
+// pre-feature behavior, byte-identical.
+func TestSweeperResumeOffByDefault(t *testing.T) {
+	st, s := setup(t)
+	seedAccount(t, st)
+	seedHost(t, st, "ONLINE", base, 20000)
+	seedGPU(t, st, "ALLOCATED")
+	ex(t, st, `INSERT INTO instances (id, account_id, state, instance_type_id, image_version, ssh_public_key, host_id, gpu_id, ssh_port)
+		VALUES ($1,$2,'RUNNING','rtx4090.1x','img-v1','k',$3,$4,20000)`, inst, acct, host, gpu)
+	if err := s.RunPass(context.Background(), base.Add(24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if got := str(t, st, `SELECT state FROM instances WHERE id=$1`, inst); got != "RUNNING" {
+		t.Fatalf("resume off: instance must stay RUNNING, got %s", got)
+	}
+}
+
+// Below the threshold, or marked for deletion: no resume.
+func TestSweeperResumeHoldsAndSkipsDeleteRequested(t *testing.T) {
+	st, s := setup(t)
+	ctx := context.Background()
+	s.ResumeAfter = 5 * time.Minute
+	seedAccount(t, st)
+	seedHost(t, st, "ONLINE", base, 20000)
+	seedGPU(t, st, "ALLOCATED")
+	ex(t, st, `INSERT INTO instances (id, account_id, state, instance_type_id, image_version, ssh_public_key, host_id, gpu_id, ssh_port)
+		VALUES ($1,$2,'RUNNING','rtx4090.1x','img-v1','k',$3,$4,20000)`, inst, acct, host, gpu)
+
+	if err := s.RunPass(ctx, base.Add(4*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if got := str(t, st, `SELECT state FROM instances WHERE id=$1`, inst); got != "RUNNING" {
+		t.Fatalf("must hold below ResumeAfter, got %s", got)
+	}
+
+	ex(t, st, `UPDATE instances SET delete_requested=true WHERE id=$1`, inst)
+	if err := s.RunPass(ctx, base.Add(6*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if got := str(t, st, `SELECT state FROM instances WHERE id=$1`, inst); got != "RUNNING" {
+		t.Fatalf("delete_requested rows are the delete path's, not resume's, got %s", got)
 	}
 }
 

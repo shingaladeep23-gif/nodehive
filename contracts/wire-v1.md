@@ -68,7 +68,7 @@ Command payloads (self-contained; agent never queries other endpoints):
 
 | Type | Payload |
 |---|---|
-| `CREATE_VM` | `{vm_name, image_version, ssh_public_key, gpu_pci_address, ssh_port, vcpus, ram_mb, disk_gb}` — `vm_name` = instance UUID = idempotency key. NO `hostname` field; agent derives `nh-<first-8-hex-of-vm_name>` (R-09, contract). |
+| `CREATE_VM` | `{vm_name, image_version, ssh_public_key, gpu_pci_address, ssh_port, vcpus, ram_mb, disk_gb, data_disk_gb, restore_checkpoint?}` — `vm_name` = instance UUID = idempotency key. NO `hostname` field; agent derives `nh-<first-8-hex-of-vm_name>` (R-09, contract). `data_disk_gb` (0 = off) attaches the renter-LUKS data volume (vdb). `restore_checkpoint` (optional; resume re-place only, Track S #4) is the object-key prefix of the renter-encrypted checkpoints; v1 agent = accept + no-op (zero-knowledge restore is renter-driven in-guest; escrow tier will materialize it). |
 | `DELETE_VM` | `{vm_name, ssh_port}` |
 | `REBOOT_VM` | `{vm_name}` |
 

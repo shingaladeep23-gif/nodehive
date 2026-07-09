@@ -334,6 +334,10 @@ func (a *Agent) execute(ctx context.Context, c wireCommand) {
 		var p struct {
 			VMName  string `json:"vm_name"`
 			SSHPort int    `json:"ssh_port"`
+			// RestoreCheckpoint mirrors wire-v1: present only on a resume
+			// re-place; the real agent accepts + no-ops in v1 (renter-driven
+			// restore), so the fixture just parses it for shape conformance.
+			RestoreCheckpoint string `json:"restore_checkpoint"`
 		}
 		_ = json.Unmarshal(c.Payload, &p)
 		for _, v := range verbs {

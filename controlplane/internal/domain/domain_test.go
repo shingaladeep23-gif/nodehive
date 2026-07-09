@@ -54,6 +54,7 @@ func TestInstanceTransitions(t *testing.T) {
 		{StateProvisioning, StateRunning}, {StateProvisioning, StateRequested}, {StateProvisioning, StateFailed},
 		{StateProvisioning, StateDeleting}, // delete_requested + CREATE DONE
 		{StateRunning, StateDeleting}, {StateRunning, StateFailed},
+		{StateRunning, StateRequested}, // Track S #4 resume re-place (host loss)
 		{StateDeleting, StateDestroyed}, {StateDeleting, StateFailed},
 		{StateFailed, StateDestroyed},
 	}
@@ -64,7 +65,7 @@ func TestInstanceTransitions(t *testing.T) {
 	}
 	forbidden := [][2]string{
 		{StateDestroyed, StateRequested}, {StateDestroyed, StateRunning},
-		{StateRunning, StateRequested}, {StateRunning, StateScheduled},
+		{StateRunning, StateScheduled},
 		{StateDeleting, StateRunning}, {StateFailed, StateRunning},
 	}
 	for _, tr := range forbidden {

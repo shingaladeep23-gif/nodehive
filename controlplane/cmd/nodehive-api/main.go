@@ -45,17 +45,6 @@ func main() {
 		}
 	}
 
-	sched := scheduler.New(st, 15*time.Second)
-	// NH_DATA_DISK_GB > 0 attaches a per-VM encrypted data volume (renter holds
-	// the LUKS passphrase; see design/execution/marketplace-security-resilience.md).
-	// 0 (default) keeps the pre-feature single-disk domain.
-	if n, err := strconv.Atoi(env("NH_DATA_DISK_GB", "0")); err == nil && n > 0 {
-		sched.DataDiskGB = n
-	}
-	swp := sweeper.New(st, 15*time.Second)
-	go sched.Run(ctx)
-	go swp.Run(ctx)
-
 	var mail mailer.Mailer
 	if host := env("NH_SMTP_HOST", ""); host != "" {
 		mail = &mailer.SMTPMailer{
@@ -70,6 +59,25 @@ func main() {
 		mail = &mailer.LogMailer{Path: env("NH_MAIL_FILE", "")}
 		log.Printf("mailer: log (NH_SMTP_HOST unset)")
 	}
+
+	sched := scheduler.New(st, 15*time.Second)
+	// NH_DATA_DISK_GB > 0 attaches a per-VM encrypted data volume (renter holds
+	// the LUKS passphrase; see design/execution/marketplace-security-resilience.md).
+	// 0 (default) keeps the pre-feature single-disk domain.
+	if n, err := strconv.Atoi(env("NH_DATA_DISK_GB", "0")); err == nil && n > 0 {
+		sched.DataDiskGB = n
+	}
+	swp := sweeper.New(st, 15*time.Second)
+	// NH_RESUME_AFTER_S > 0 enables Track S #4 resume orchestration: RUNNING
+	// instances on a host silent longer than this are re-placed on a compatible
+	// host (design/execution/track-s-checkpoint-resume.md). Suggested: 300.
+	// 0 (default) keeps the pre-feature behavior.
+	if n, err := strconv.Atoi(env("NH_RESUME_AFTER_S", "0")); err == nil && n > 0 {
+		swp.ResumeAfter = time.Duration(n) * time.Second
+		swp.Mail = mail
+	}
+	go sched.Run(ctx)
+	go swp.Run(ctx)
 	alrt := alerter.New(st, mail, 60*time.Second, env("NH_HEALTHCHECK_URL", ""))
 	go alrt.Run(ctx)
 

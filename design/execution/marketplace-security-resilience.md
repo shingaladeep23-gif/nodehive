@@ -209,12 +209,21 @@ passthrough + `nvidia-smi` in guest → **settle GeForce-DDA (laptop yield)** �
    passphrase (zero-knowledge). Remaining: end-to-end run in the WSL2/KVM substrate, and the opt-in
    escrow key store for unattended resume (§8-Q1). The earlier "guest-boot key fetch" is withdrawn
    (see §3 correction).
-2. **Encrypted checkpoint shuttle (L3 + §4.1).** Guest-side encrypt + R2 upload on cadence;
-   depends on R2 creds (founder-ops / B4) for live, but the encrypt + local-store path is testable now.
+2. **Encrypted checkpoint shuttle (L3 + §4.1). DONE 2026-07-09** — `nodehive-checkpoint` in the
+   golden image (tar → age to renter-held recipients → rclone remote or local spool, 30-min timer,
+   keep-last-K app-managed because **R2 has no S3 object versioning** — correction recorded in
+   design/execution/track-s-checkpoint-resume.md §0). Save/prune/restore proven in a container;
+   live R2 shipping still waits on creds (founder-ops / B4).
 3. **Compatibility-aware scheduling (§5). DONE 2026-07-06** — `PlaceResume` + `CompatClass`; no
    schema change; normal path byte-identical; DB-tested.
-4. **Resume orchestration (§4.1 control-plane side).** New command/verb to restore-from-snapshot;
-   reuses the FSM + first-result-wins + R1 cap. Testable in e2e with the mock agent.
+4. **Resume orchestration (§4.1 control-plane side). DONE 2026-07-09** — flagged sweeper step
+   (`NH_RESUME_AFTER_S`): host-loss → in-flight command failed → GPU freed → RUNNING→REQUESTED
+   with resume columns (origin image + checkpoint prefix) → PlaceResume-constrained placement →
+   `restore_checkpoint` in the CREATE payload → `instance.resuming` event + renter mail. R-13 pins
+   are cleared on resume (a pin to the dead host would block it forever). Proven in TE-0 e2e with
+   two mockhived hosts; normal path byte-identical when off (tested). Second correction (§0 of the
+   track doc): the agent cannot restore into a renter-LUKS volume — zero-knowledge restore is
+   renter-driven in-guest; agent-side materialization is reserved for the escrow tier.
 5. **Host attestation + reputation (L5).** Signed measured config in heartbeat; reputation scoring;
    de-list on drift. Software; integrates with the existing alerter/events.
 6. **Trusted tier routing (L6).** Scheduler constraint keyed on attestation/reputation.

@@ -91,6 +91,13 @@ type CreatePayload struct {
 	// (backward-compatible: the domain renders exactly as before). The host only
 	// ever stores ciphertext on this volume.
 	DataDiskGB int `json:"data_disk_gb,omitempty"`
+	// RestoreCheckpoint, when non-empty, is the object-key prefix of the
+	// renter-encrypted checkpoints this instance is being resumed from (Track S
+	// #4). v1 agent behavior: accept + no-op — in the zero-knowledge default
+	// tier restore is renter-driven in-guest (nodehive-checkpoint restore, after
+	// the renter unlocks the data volume); agent-side materialization is
+	// reserved for the opt-in escrow tier. Absent on normal creates.
+	RestoreCheckpoint string `json:"restore_checkpoint,omitempty"`
 }
 
 type DeletePayload struct {

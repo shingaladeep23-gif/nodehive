@@ -14,6 +14,10 @@ type Mailer interface {
 	SendVerification(ctx context.Context, email, link string) error
 	// SendAlert is the founder-alert seam (R-16 R3 / R-36) used by the alerter.
 	SendAlert(ctx context.Context, subject, body string) error
+	// SendResumeNotice tells a renter their instance is being resumed on another
+	// host after a host loss (Track S #4). Honest copy: resume is from the last
+	// checkpoint, host key fingerprints will change.
+	SendResumeNotice(ctx context.Context, email, instanceName string) error
 }
 
 // LogMailer appends outbound mail to a file (and stderr) — the TE-0 artifact seam.
@@ -47,13 +51,18 @@ func (m *LogMailer) SendAlert(_ context.Context, subject, body string) error {
 	return m.write(fmt.Sprintf("MAIL alert subject=%q body=%q\n", subject, body))
 }
 
+func (m *LogMailer) SendResumeNotice(_ context.Context, email, instanceName string) error {
+	return m.write(fmt.Sprintf("MAIL resume-notice to=%s instance=%s\n", email, instanceName))
+}
+
 // Capture stores sent mail in memory for tests.
 type Capture struct {
-	mu          sync.Mutex
-	Sent        []string // verification links
-	Addrs       []string
-	Alerts      []string // alert subjects
-	AlertBodies []string
+	mu            sync.Mutex
+	Sent          []string // verification links
+	Addrs         []string
+	Alerts        []string // alert subjects
+	AlertBodies   []string
+	ResumeNotices []string // "email instance" pairs
 }
 
 func (c *Capture) SendVerification(_ context.Context, email, link string) error {
@@ -70,6 +79,20 @@ func (c *Capture) SendAlert(_ context.Context, subject, body string) error {
 	c.Alerts = append(c.Alerts, subject)
 	c.AlertBodies = append(c.AlertBodies, body)
 	return nil
+}
+
+func (c *Capture) SendResumeNotice(_ context.Context, email, instanceName string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ResumeNotices = append(c.ResumeNotices, email+" "+instanceName)
+	return nil
+}
+
+// ResumeNoticeCount returns how many resume notices were captured (test helper).
+func (c *Capture) ResumeNoticeCount() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.ResumeNotices)
 }
 
 // AlertCount returns how many alerts were captured (test helper).

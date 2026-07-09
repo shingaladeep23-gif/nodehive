@@ -124,18 +124,25 @@ func (s *Scheduler) PlaceResume(ctx context.Context, instanceID, imageVersion st
 func (s *Scheduler) placeOne(ctx context.Context, instanceID string, opts placeOpts) (bool, error) {
 	pinHostID := opts.pinHostID
 	var (
-		typeID, sshKey       string
-		vcpus, ramMB, diskGB int
-		state                string
-		delReq               bool
-		pinned               *string
+		typeID, sshKey          string
+		vcpus, ramMB, diskGB    int
+		state                   string
+		delReq                  bool
+		pinned                  *string
+		resumeImage, resumeCkpt *string
 	)
 	err := s.St.Pool.QueryRow(ctx, `SELECT i.state, i.instance_type_id, i.ssh_public_key, i.delete_requested,
-		i.pinned_host_id::text, t.vcpus, t.ram_mb, t.disk_gb
+		i.pinned_host_id::text, i.resume_image_version, i.resume_checkpoint, t.vcpus, t.ram_mb, t.disk_gb
 		FROM instances i JOIN instance_types t ON t.id=i.instance_type_id WHERE i.id=$1`, instanceID).
-		Scan(&state, &typeID, &sshKey, &delReq, &pinned, &vcpus, &ramMB, &diskGB)
+		Scan(&state, &typeID, &sshKey, &delReq, &pinned, &resumeImage, &resumeCkpt, &vcpus, &ramMB, &diskGB)
 	if err != nil {
 		return false, err
+	}
+	// A resume-pending row (Track S #4) carries its own placement constraint: the
+	// origin image. An explicit PlaceResume call overrides; normal rows have NULL
+	// columns and take the unchanged path.
+	if opts.requireImageVersion == "" && resumeImage != nil {
+		opts.requireImageVersion = *resumeImage
 	}
 	if state != domain.StateRequested {
 		return false, nil
@@ -205,8 +212,12 @@ func (s *Scheduler) placeOne(ctx context.Context, instanceID string, opts placeO
 	}
 	rows.Close()
 
+	restoreCkpt := ""
+	if resumeCkpt != nil {
+		restoreCkpt = *resumeCkpt
+	}
 	for _, c := range cands {
-		placed, err := s.allocate(ctx, instanceID, c, imageVersion, sshKey, vcpus, ramMB, diskGB)
+		placed, err := s.allocate(ctx, instanceID, c, imageVersion, sshKey, restoreCkpt, vcpus, ramMB, diskGB)
 		if err != nil {
 			log.Printf("scheduler: allocate on %s: %v (trying next host)", c.hostID, err)
 			continue
@@ -219,7 +230,9 @@ func (s *Scheduler) placeOne(ctx context.Context, instanceID string, opts placeO
 }
 
 // allocate is the single allocation transaction of §2.1 scheduler step 6.
-func (s *Scheduler) allocate(ctx context.Context, instanceID string, c candidate, imageVersion, sshKey string, vcpus, ramMB, diskGB int) (bool, error) {
+// restoreCheckpoint, when non-empty, rides the CREATE payload (resume re-place);
+// empty keeps the payload byte-identical to a normal create.
+func (s *Scheduler) allocate(ctx context.Context, instanceID string, c candidate, imageVersion, sshKey, restoreCheckpoint string, vcpus, ramMB, diskGB int) (bool, error) {
 	tx, err := s.St.Pool.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -273,7 +286,7 @@ func (s *Scheduler) allocate(ctx context.Context, instanceID string, c candidate
 	if _, err := tx.Exec(ctx, `UPDATE hosts SET port_cursor=$2, updated_at=now() WHERE id=$1`, c.hostID, port); err != nil {
 		return false, err
 	}
-	if _, err := store.InsertCommand(ctx, tx, c.hostID, instanceID, domain.CmdCreateVM, map[string]any{
+	payload := map[string]any{
 		"vm_name":         instanceID,
 		"image_version":   imageVersion,
 		"ssh_public_key":  sshKey,
@@ -283,7 +296,11 @@ func (s *Scheduler) allocate(ctx context.Context, instanceID string, c candidate
 		"ram_mb":          ramMB,
 		"disk_gb":         diskGB,
 		"data_disk_gb":    s.DataDiskGB,
-	}); err != nil {
+	}
+	if restoreCheckpoint != "" {
+		payload["restore_checkpoint"] = restoreCheckpoint
+	}
+	if _, err := store.InsertCommand(ctx, tx, c.hostID, instanceID, domain.CmdCreateVM, payload); err != nil {
 		return false, err
 	}
 	if err := store.InsertEvent(ctx, tx, "system", "", "instance", instanceID, "instance.scheduled",

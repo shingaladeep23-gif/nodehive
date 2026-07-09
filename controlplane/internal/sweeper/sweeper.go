@@ -8,15 +8,25 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"nodehive/controlplane/internal/domain"
+	"nodehive/controlplane/internal/mailer"
 	"nodehive/controlplane/internal/store"
 )
 
 type Sweeper struct {
 	St       *store.Store
 	Interval time.Duration
+	// ResumeAfter, when > 0, enables the Track S #4 resume step: a RUNNING
+	// instance whose host heartbeat is staler than this is re-REQUESTed under the
+	// PlaceResume constraint (design/execution/track-s-checkpoint-resume.md §2).
+	// 0 (default, NH_RESUME_AFTER_S unset) keeps pre-feature behavior: RUNNING
+	// instances on a dead host are left alone.
+	ResumeAfter time.Duration
+	// Mail sends the renter resume notice; nil skips notification (tests/off).
+	Mail mailer.Mailer
 }
 
 func New(st *store.Store, interval time.Duration) *Sweeper {
@@ -52,6 +62,7 @@ func (s *Sweeper) RunPass(ctx context.Context, now time.Time) error {
 		{"offline_flip", s.stepOfflineFlip},
 		{"purges", s.stepPurges},
 		{"dead_host_exits", s.stepDeadHostExits},
+		{"resume_host_loss", s.stepResumeHostLoss},
 	} {
 		if err := step.fn(ctx, now); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", step.name, err))
@@ -228,6 +239,121 @@ func (s *Sweeper) requeueUnackedCreates(ctx context.Context, hostID string, now 
 		}
 	}
 	return tx.Commit(ctx)
+}
+
+// stepResumeHostLoss is the Track S #4 host-loss → resume trigger (feature-
+// flagged by ResumeAfter; see the Sweeper field doc). Keyed to heartbeat
+// staleness like the R2 exits so DRAINING hosts are covered. delete_requested
+// rows are left to the existing delete paths. Per instance, one tx: fail any
+// in-flight command (frees the one-in-flight slot; a direct UPDATE, not
+// ApplyCommandResult — no instance transition must fire), free the GPU (same
+// AVAILABLE semantics as the offline-flip requeue; a dead host is unschedulable
+// and R1 cleans the orphan domain if it returns), stamp the resume columns,
+// reset the placement budget, and re-REQUEST. The normal scheduler pass then
+// places it under the PlaceResume image constraint; no compatible host within
+// the fresh 10-min window ⇒ the no_capacity sweeper fails it honestly.
+func (s *Sweeper) stepResumeHostLoss(ctx context.Context, now time.Time) error {
+	if s.ResumeAfter <= 0 {
+		return nil
+	}
+	rows, err := s.St.Pool.Query(ctx, `SELECT i.id::text, i.host_id::text, a.email, COALESCE(i.name,'')
+		FROM instances i
+		JOIN hosts h ON h.id = i.host_id
+		JOIN accounts a ON a.id = i.account_id
+		WHERE i.state='RUNNING' AND i.delete_requested=false
+		  AND h.last_heartbeat_at < $1::timestamptz - $2::interval`,
+		now, fmt.Sprintf("%d seconds", int(s.ResumeAfter.Seconds())))
+	if err != nil {
+		return err
+	}
+	type hit struct{ id, hostID, email, name string }
+	var hits []hit
+	for rows.Next() {
+		var r hit
+		if err := rows.Scan(&r.id, &r.hostID, &r.email, &r.name); err != nil {
+			rows.Close()
+			return err
+		}
+		hits = append(hits, r)
+	}
+	rows.Close()
+	var errs []error
+	for _, r := range hits {
+		if err := s.resumeOne(ctx, now, r.id, r.hostID); err != nil {
+			errs = append(errs, fmt.Errorf("resume %s: %w", r.id, err))
+			continue
+		}
+		if s.Mail != nil {
+			name := r.name
+			if name == "" {
+				name = r.id
+			}
+			if err := s.Mail.SendResumeNotice(ctx, r.email, name); err != nil {
+				log.Printf("sweeper: resume notice %s: %v", r.id, err)
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// resumeOne executes the single resume transaction for one instance.
+func (s *Sweeper) resumeOne(ctx context.Context, now time.Time, instanceID, hostID string) error {
+	tx, err := s.St.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
+	var (
+		state        string
+		delReq       bool
+		gpuID, image *string
+	)
+	err = tx.QueryRow(ctx, `SELECT state, delete_requested, gpu_id::text, image_version
+		FROM instances WHERE id=$1 FOR UPDATE`, instanceID).
+		Scan(&state, &delReq, &gpuID, &image)
+	if err != nil {
+		return err
+	}
+	if state != domain.StateRunning || delReq || image == nil {
+		return nil // raced away (deleted / already resumed); next pass re-evaluates
+	}
+	if _, err := tx.Exec(ctx, `UPDATE commands SET status='FAILED', error_message='host_offline_resume', finished_at=$2, updated_at=$2
+		WHERE instance_id=$1 AND status IN ('PENDING','ACKED')`, instanceID, now); err != nil {
+		return err
+	}
+	if gpuID != nil {
+		if _, err := tx.Exec(ctx, `UPDATE gpus SET status='AVAILABLE' WHERE id=$1`, *gpuID); err != nil {
+			return err
+		}
+	}
+	// pinned_host_id is cleared: an R-13 pin covers the initial curated
+	// placement; honoring it after host loss would pin the resume to the dead
+	// host forever (caught by the resume e2e).
+	checkpoint := "checkpoints/nh-" + shortID(instanceID) + "/"
+	if _, err := tx.Exec(ctx, `UPDATE instances
+		SET state='REQUESTED', resume_image_version=$2, resume_checkpoint=$3,
+		    host_id=NULL, gpu_id=NULL, ssh_port=NULL, pinned_host_id=NULL,
+		    placement_attempts=0, requeue_deadline=$4, updated_at=$5
+		WHERE id=$1 AND state='RUNNING'`,
+		instanceID, *image, checkpoint, now.Add(10*time.Minute), now); err != nil {
+		return err
+	}
+	if err := store.InsertEvent(ctx, tx, "system", "", "instance", instanceID, "instance.resuming",
+		map[string]any{"from_host_id": hostID, "checkpoint": checkpoint, "image_version": *image}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// shortID derives the nh-<first-8-hex> hostname form (R-09 contract), matching
+// the agent's derivation — the checkpoint prefix is keyed to the guest hostname.
+func shortID(uuid string) string {
+	s := strings.ReplaceAll(uuid, "-", "")
+	if len(s) >= 8 {
+		return s[:8]
+	}
+	return s
 }
 
 // deadHostExit implements an R2 row: instances stuck in `state` whose host has

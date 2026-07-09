@@ -74,6 +74,16 @@ func (m *SMTPMailer) SendAlert(_ context.Context, subject, body string) error {
 	return m.deliver(m.AlertTo, subject, body+"\n")
 }
 
+func (m *SMTPMailer) SendResumeNotice(_ context.Context, email, instanceName string) error {
+	body := fmt.Sprintf("Your instance %q lost its host machine.\n\n"+
+		"We are re-placing it on a compatible host. If you configured checkpoints\n"+
+		"(nodehive-checkpoint), you can restore your data from the last checkpoint\n"+
+		"after unlocking your data volume; work since that checkpoint is not\n"+
+		"recoverable. The new VM has new SSH host key fingerprints - verify them in\n"+
+		"the dashboard before connecting.\n\nQuestions? hello@nodehive.io\n", instanceName)
+	return m.deliver(email, "Your NodeHive instance is being resumed", body)
+}
+
 // buildMessage composes a minimal RFC 5322 message with CRLF line endings.
 // Subject is sanitized to prevent header injection (alert subjects embed host IDs).
 func buildMessage(from, to, subject, body string, now time.Time) []byte {

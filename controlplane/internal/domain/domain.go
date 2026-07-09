@@ -61,10 +61,12 @@ var instanceTransitions = map[string][]string{
 	StateRequested:    {StateScheduled, StateFailed, StateDestroyed},
 	StateScheduled:    {StateProvisioning, StateRequested, StateDestroyed, StateFailed},
 	StateProvisioning: {StateRunning, StateRequested, StateFailed, StateDeleting, StateDestroyed},
-	StateRunning:      {StateDeleting, StateFailed},
-	StateDeleting:     {StateDestroyed, StateFailed},
-	StateDestroyed:    {},
-	StateFailed:       {StateDestroyed},
+	// RUNNING -> REQUESTED is the resume re-place (Track S #4): host lost with a
+	// live VM, instance re-enters placement under the PlaceResume constraint.
+	StateRunning:   {StateDeleting, StateFailed, StateRequested},
+	StateDeleting:  {StateDestroyed, StateFailed},
+	StateDestroyed: {},
+	StateFailed:    {StateDestroyed},
 }
 
 // CanTransition reports whether from -> to is a legal §4.1 edge.
