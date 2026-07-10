@@ -347,6 +347,14 @@ func (s *Server) handlePageInstanceDetail(w http.ResponseWriter, r *http.Request
 	s.renderPage(w, "instance_detail", d)
 }
 
+// GET /activate — the device-authorization approval page (M4A-3): the signed-
+// in user types the pairing code their host app displayed.
+func (s *Server) handlePageActivate(w http.ResponseWriter, r *http.Request) {
+	d := s.page(r, "Connect a device")
+	d.Data = struct{ Done bool }{r.URL.Query().Get("done") == "1"}
+	s.renderPage(w, "activate", d)
+}
+
 func (s *Server) handlePageSSHKeys(w http.ResponseWriter, r *http.Request) {
 	p := principalFrom(r)
 	type row struct{ ID, Name, Fingerprint, Age string }

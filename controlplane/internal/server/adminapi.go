@@ -65,6 +65,7 @@ func (s *Server) handleAdminListHosts(w http.ResponseWriter, r *http.Request) {
 		h.last_heartbeat_at, h.wg_handshake_age_s, h.disk_free_gb, h.disk_total_gb,
 		h.preflight_errors, h.drift, h.images_ok, h.wg_pubkey,
 		h.attested_ok, h.quarantined_at, h.payout_hold, h.reputation,
+		(SELECT a.email::text FROM accounts a WHERE a.id = h.account_id),
 		(SELECT count(*) FROM instances i WHERE i.host_id=h.id AND i.state NOT IN ('DESTROYED','FAILED')),
 		COALESCE((SELECT json_agg(json_build_object('model', g.model, 'pci_address', g.pci_address, 'status', g.status) ORDER BY g.pci_address)
 		          FROM gpus g WHERE g.host_id=h.id), '[]'::json)
@@ -88,10 +89,11 @@ func (s *Server) handleAdminListHosts(w http.ResponseWriter, r *http.Request) {
 			attestedOK                          *bool
 			payoutHold                          bool
 			reputation                          int
+			ownerEmail                          *string
 		)
 		if err := rows.Scan(&id, &name, &status, &typeID, &blockStart, &budget, &agentVersion, &agentSHA,
 			&hb, &wgAge, &diskFree, &diskTotal, &preflight, &drift, &imagesOK, &wgPubkey,
-			&attestedOK, &quarantined, &payoutHold, &reputation, &activeInstances, &gpus); err != nil {
+			&attestedOK, &quarantined, &payoutHold, &reputation, &ownerEmail, &activeInstances, &gpus); err != nil {
 			httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
 			return
 		}
@@ -111,6 +113,9 @@ func (s *Server) handleAdminListHosts(w http.ResponseWriter, r *http.Request) {
 			"quarantined_at":   quarantined,
 			"payout_hold":      payoutHold,
 			"reputation":       reputation,
+			// Self-serve review queue (M4A-3): non-null owner + DRAINING =
+			// awaiting the founder's approval flip.
+			"owner_email": ownerEmail,
 		})
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)

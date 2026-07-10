@@ -1,0 +1,22 @@
+{{define "content"}}
+<h1>Connect a device</h1>
+<p>Your NodeHive host app showed you a pairing code. Enter it here to connect
+that device to your account.</p>
+
+{{if .Data.Done}}
+<p class="banner">Device approved. Go back to the app — it signs itself in within a few seconds.</p>
+{{end}}
+
+<form action="/v1/auth/device/approve" data-api-form data-redirect="/activate?done=1">
+  <label>Pairing code
+    <input type="text" name="user_code" placeholder="XXXX-XXXX" autocomplete="off"
+           autocapitalize="characters" spellcheck="false" required>
+    <small>8 characters, shown by the app. Codes expire after 15 minutes.</small>
+  </label>
+  <p class="form-error" role="alert"></p>
+  <button type="submit">Approve device</button>
+</form>
+
+<p class="muted">Only approve codes from an app YOU just started. If you did not
+request this, ignore it — the code expires on its own.</p>
+{{end}}

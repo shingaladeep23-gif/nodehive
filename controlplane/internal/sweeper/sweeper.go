@@ -161,12 +161,15 @@ func (s *Sweeper) stepOfflineFlip(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-// stepPurges: expired sessions and email-verification tokens.
+// stepPurges: expired sessions, email-verification tokens, and device codes.
 func (s *Sweeper) stepPurges(ctx context.Context, now time.Time) error {
 	if _, err := s.St.Pool.Exec(ctx, `DELETE FROM sessions WHERE expires_at < $1`, now); err != nil {
 		return err
 	}
-	_, err := s.St.Pool.Exec(ctx, `DELETE FROM email_verifications WHERE expires_at < $1`, now)
+	if _, err := s.St.Pool.Exec(ctx, `DELETE FROM email_verifications WHERE expires_at < $1`, now); err != nil {
+		return err
+	}
+	_, err := s.St.Pool.Exec(ctx, `DELETE FROM device_authorizations WHERE expires_at < $1`, now)
 	return err
 }
 

@@ -154,8 +154,23 @@ Ordered by **risk-first** (de-risk feasibility before building UI/installer — 
 - **M4A-2 — VM lifecycle (hvshim + winnet + wgwin).** CREATE/DELETE/REBOOT → Hyper-V Gen2 VM + NAT
   + DNAT + WireGuard → real customer SSH. Non-GPU guest first, then DDA GPU. Windows analogue of
   TE-1 / TE-1b.
-- **M4A-3 — Self-serve onboarding (control plane).** `hosts.account_id`, `POST/GET/DELETE /v1/hosts`
-  with server-side curation + quota + approval gate; device-auth endpoints; the SDDL named-pipe handoff.
+- **M4A-3 — Self-serve onboarding (control plane). DONE 2026-07-10** (= HOST-1 for Linux
+  self-serve). `hosts.account_id` (NULL = curated, byte-identical) + `accounts.host_quota`
+  (default 2) + `device_authorizations` (0009). `POST /v1/hosts` with server-side curation:
+  port block allocated server-side (next free 1000-block, unique-constraint race backstop),
+  instance type from the single-class catalog (R-03), provisional disk budget (R-15
+  auto-corrects); `GET/GET:id/DELETE /v1/hosts` account-scoped with retire guards (active
+  instances 409; ONLINE requires founder drain; retire revokes both tokens). **Approval gate
+  is structural, no new status:** self-serve hosts take the exact curated lifecycle ENROLLING
+  → DRAINING → founder review → admin ONLINE flip; the admin fleet view gains `owner_email`
+  as the review-queue marker. Device auth (RFC-8628-style): `POST /v1/auth/device/start` +
+  `/token` (unauthenticated, riding the /v1/auth rate limiter → 10 s poll interval) +
+  `/approve` (session-only) + the `/activate` dashboard page; the approved poll mints a
+  per-device `nh_live_` key exactly once (CONSUMED). Expired codes swept with the purges.
+  e2e-proven: customer-minted token → real (mock) agent enrolls DRAINING → stranger sees
+  nothing → ONLINE flip → serves a real instance → retire guards; full device-auth loop incl.
+  once-only mint. Remaining from the original M4A-3 line: the SDDL named-pipe handoff is
+  app-side work and moves to M4A-4.
 - **M4A-4 — Desktop app.** Electron control panel + signed per-machine installer (Hyper-V enable +
   firmware-guidance flow) + device-auth login + service install/monitor + electron-updater.
 - **M4A-5 — Updates, hardening, Windows go-live gate.** Service self-update (signed shadow-swap +

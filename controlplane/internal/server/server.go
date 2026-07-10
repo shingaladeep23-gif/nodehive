@@ -52,6 +52,13 @@ func New(cfg Config, st *store.Store, mail mailer.Mailer, sched Nudger) http.Han
 	mux.HandleFunc("POST /v1/auth/logout", s.requireCustomer(s.handleLogout))
 
 	// API keys (create is session-only: blocks key->key escalation).
+	// Device authorization (M4A-3): start/token are unauthenticated (the app
+	// has no credentials yet) and ride the /v1/auth/* rate limiter; approve is
+	// session-only inside the handler.
+	mux.HandleFunc("POST /v1/auth/device/start", s.handleDeviceStart)
+	mux.HandleFunc("POST /v1/auth/device/token", s.handleDeviceToken)
+	mux.HandleFunc("POST /v1/auth/device/approve", s.requireCustomer(s.handleDeviceApprove))
+
 	mux.HandleFunc("POST /v1/api-keys", s.requireCustomer(s.handleCreateAPIKey))
 	mux.HandleFunc("GET /v1/api-keys", s.requireCustomer(s.handleListAPIKeys))
 	mux.HandleFunc("DELETE /v1/api-keys/{id}", s.requireCustomer(s.handleDeleteAPIKey))
@@ -70,6 +77,12 @@ func New(cfg Config, st *store.Store, mail mailer.Mailer, sched Nudger) http.Han
 	mux.HandleFunc("GET /v1/instance-types", s.requireCustomer(s.handleInstanceTypes))
 
 	// Admin.
+	// Self-serve hosts (M4A-3 / HOST-1): account-scoped supply side.
+	mux.HandleFunc("POST /v1/hosts", s.requireCustomer(s.handleCreateHost))
+	mux.HandleFunc("GET /v1/hosts", s.requireCustomer(s.handleListHosts))
+	mux.HandleFunc("GET /v1/hosts/{id}", s.requireCustomer(s.handleGetHost))
+	mux.HandleFunc("DELETE /v1/hosts/{id}", s.requireCustomer(s.handleDeleteHost))
+
 	mux.HandleFunc("POST /v1/admin/hosts", s.requireAdmin(s.handleAdminCreateHost))
 	mux.HandleFunc("GET /v1/admin/hosts", s.requireAdmin(s.handleAdminListHosts))
 	mux.HandleFunc("PATCH /v1/admin/hosts/{id}", s.requireAdmin(s.handleAdminPatchHost))
@@ -85,6 +98,7 @@ func New(cfg Config, st *store.Store, mail mailer.Mailer, sched Nudger) http.Han
 	mux.HandleFunc("GET /instances/{id}", s.requirePageCustomer(s.handlePageInstanceDetail))
 	mux.HandleFunc("GET /ssh-keys", s.requirePageCustomer(s.handlePageSSHKeys))
 	mux.HandleFunc("GET /api-keys", s.requirePageCustomer(s.handlePageAPIKeys))
+	mux.HandleFunc("GET /activate", s.requirePageCustomer(s.handlePageActivate))
 	mux.HandleFunc("GET /admin/hosts", s.requirePageAdmin(s.handlePageAdminHosts))
 	staticSub, _ := fs.Sub(staticFS, "static")
 	mux.Handle("GET /static/", http.StripPrefix("/static/", cacheStatic(http.FileServerFS(staticSub))))

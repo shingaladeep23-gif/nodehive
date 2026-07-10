@@ -25,11 +25,12 @@ const (
 	MinPasswordLen = 10
 )
 
-// Token prefixes (§2.1).
+// Token prefixes (§2.1; nh_device_ added by M4A-3 device authorization).
 const (
 	PrefixAPIKey = "nh_live_"
 	PrefixEnroll = "nh_enroll_"
 	PrefixHost   = "nh_host_"
+	PrefixDevice = "nh_device_"
 )
 
 var ErrWeakPassword = errors.New("weak_password")
@@ -96,6 +97,28 @@ func MintToken(prefix string) (plain, hashHex string) {
 	}
 	plain = prefix + string(b)
 	return plain, HashToken(plain)
+}
+
+// userCodeAlphabet excludes confusables (0/O, 1/I/L) — the code is typed by a
+// human off another screen (M4A-3 device authorization).
+const userCodeAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+// NewUserCode returns an 8-char pairing code formatted XXXX-XXXX.
+func NewUserCode() string {
+	raw := make([]byte, 8)
+	if _, err := rand.Read(raw); err != nil {
+		panic(err) // CSPRNG failure is unrecoverable
+	}
+	b := make([]byte, 9)
+	for i, r := range raw {
+		pos := i
+		if i >= 4 {
+			pos = i + 1
+		}
+		b[pos] = userCodeAlphabet[int(r)%len(userCodeAlphabet)]
+	}
+	b[4] = '-'
+	return string(b)
 }
 
 // HashToken is the at-rest form of any bearer token (SHA-256 hex).

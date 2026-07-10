@@ -51,6 +51,83 @@ cookie (30 days). `401 invalid_credential` on a bad pair.
 
 Deletes the session. `200 {"status": "ok"}`.
 
+## Device authorization
+
+Signs a device (e.g. the NodeHive host app) into your account without your
+password ever entering it: the app shows a pairing code, you approve it in
+your browser, and the app receives its own API key.
+
+<!-- endpoint: POST /v1/auth/device/start -->
+### `POST /v1/auth/device/start`
+
+No body, no auth. `201`:
+
+```json
+{"device_code": "nh_device_…", "user_code": "ABCD-EFGH",
+ "verification_uri": "https://nodehive.io/activate", "interval": 10, "expires_in": 900}
+```
+
+Show `user_code` to the user and send them to `verification_uri`. Keep
+`device_code` on the device — it is the poll secret, never shown.
+
+<!-- endpoint: POST /v1/auth/device/token -->
+### `POST /v1/auth/device/token`
+
+Body `{"device_code": "nh_device_…"}`, polled every `interval` seconds.
+`202 {"status": "authorization_pending"}` until approval; then — exactly once —
+`200 {"token": "nh_live_…", "api_key_id": "…"}`. `403` if denied,
+`410` once expired or already used, `404` for an unknown code.
+
+<!-- endpoint: POST /v1/auth/device/approve -->
+### `POST /v1/auth/device/approve`
+
+Body `{"user_code": "ABCD-EFGH"}`. Dashboard session only (like API-key
+creation — an API key cannot mint sibling keys). `200 {"status": "approved"}`;
+`404` if the code is unknown, expired, or already handled. The `/activate`
+page is the browser front end for this call.
+
+## Hosts (earn with your machine)
+
+Enroll your own machine as a NodeHive host. New hosts start in review: they
+appear as `DRAINING` and receive no workloads until we approve them.
+
+<!-- endpoint: POST /v1/hosts -->
+### `POST /v1/hosts`
+
+Body:
+
+```json
+{"name": "my-gaming-rig", "gpu_model": "RTX 4090"}
+```
+
+`name` matches `[a-z0-9-]`, max 63 chars; `gpu_model` is optional and
+descriptive (the agent reports the authoritative inventory when it enrolls).
+`201 {"host_id", "enrollment_token"}` — the token is shown once, expires in
+72 hours, and is what you give the host agent. `403 quota_exceeded` at your
+host limit; `409` for a duplicate name.
+
+<!-- endpoint: GET /v1/hosts -->
+### `GET /v1/hosts`
+
+`200` list of your hosts:
+
+```json
+{"id", "name", "status", "agent_version", "last_heartbeat_at",
+ "host_reachable", "active_instances", "created_at"}
+```
+
+<!-- endpoint: GET /v1/hosts/{id} -->
+### `GET /v1/hosts/{id}`
+
+`200` the same shape as the list row. `404` for hosts you do not own.
+
+<!-- endpoint: DELETE /v1/hosts/{id} -->
+### `DELETE /v1/hosts/{id}`
+
+Retires the host and revokes its credentials. `409 has_active_instances`
+while instances are on it; `409` while it is `ONLINE` (contact
+hello@nodehive.io to drain it first). `200 {"status": "retired"}`.
+
 ## SSH keys
 
 <!-- endpoint: POST /v1/ssh-keys -->
