@@ -89,7 +89,7 @@ honestly stated ceiling (a skilled host can inspect a running VM; we say so ever
 | Requirement | Status |
 |---|---|
 | Billing events seam + manual credit SQL | ✅ **DONE** (every state change emits an event in-tx) |
-| Automated metering → invoices, prepaid credits, spend caps, shadow-billing | ❌ NOT BUILT (P1 uses manual weekly statements + payment links — by design) |
+| Automated metering → invoices, prepaid credits, spend caps, shadow-billing | 🟡 **shadow-metering core BUILT** 2026-07-10 (weekly usage_lines from the events ledger incl. R-25 unreachable credits + resume gaps; NH_BILLING_SHADOW flag; admin comparison endpoint). Invoicing/credits/caps ride on top after the ≥2-week shadow window; P1 still uses manual statements by design |
 | Host payouts: rails selection (RazorpayX / Wise / MoR — India entity, R-42), KYC, weekly payout job | ❌ NOT BUILT + **rails decision open** |
 | Earnings surface, availability windows, dynamic multi-class catalog, trust & safety tooling | ❌ NOT BUILT (Phase 4) |
 

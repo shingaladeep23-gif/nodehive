@@ -12,6 +12,7 @@ import (
 	"nodehive/controlplane/internal/auth"
 	"nodehive/controlplane/internal/domain"
 	"nodehive/controlplane/internal/httpx"
+	"nodehive/controlplane/internal/metering"
 	"nodehive/controlplane/internal/store"
 )
 
@@ -119,6 +120,62 @@ func (s *Server) handleAdminListHosts(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// GET /v1/admin/billing?period=YYYY-MM-DD — shadow-billing lines for the ISO
+// week containing (or starting at) the given date; default: the current week.
+// ?recompute=1 re-derives the week from the ledger first (founder workflow:
+// recompute, then diff against the manual statement).
+func (s *Server) handleAdminBilling(w http.ResponseWriter, r *http.Request) {
+	now := time.Now().UTC()
+	ps := metering.WeekStart(now)
+	if q := r.URL.Query().Get("period"); q != "" {
+		t, err := time.Parse("2006-01-02", q)
+		if err != nil {
+			httpx.WriteErr(w, http.StatusUnprocessableEntity, httpx.CodeInvalidRequest, "period must be YYYY-MM-DD")
+			return
+		}
+		ps = metering.WeekStart(t)
+	}
+	if r.URL.Query().Get("recompute") == "1" {
+		if err := (&metering.Meter{St: s.st}).RunPeriod(r.Context(), ps, now); err != nil {
+			httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+			return
+		}
+	}
+	rows, err := s.st.Pool.Query(r.Context(), `SELECT u.account_id::text, a.email::text, u.instance_id::text,
+		u.billable_seconds, u.credited_seconds, u.price_usd_hour::float8, u.amount_usd::float8, u.computed_at
+		FROM usage_lines u JOIN accounts a ON a.id=u.account_id
+		WHERE u.period_start=$1 ORDER BY a.email, u.instance_id`, ps)
+	if err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	defer rows.Close()
+	lines := []map[string]any{}
+	var total float64
+	for rows.Next() {
+		var (
+			acct, email, inst  string
+			billable, credited int64
+			price, amount      float64
+			computed           time.Time
+		)
+		if err := rows.Scan(&acct, &email, &inst, &billable, &credited, &price, &amount, &computed); err != nil {
+			httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+			return
+		}
+		total += amount
+		lines = append(lines, map[string]any{
+			"account_id": acct, "email": email, "instance_id": inst,
+			"billable_seconds": billable, "credited_seconds": credited,
+			"price_usd_hour": price, "amount_usd": amount, "computed_at": computed,
+		})
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"period_start": ps, "period_end": ps.AddDate(0, 0, 7),
+		"lines": lines, "total_usd": total,
+	})
 }
 
 func orEmpty(b []byte) []byte {

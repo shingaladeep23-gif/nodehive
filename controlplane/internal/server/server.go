@@ -83,6 +83,10 @@ func New(cfg Config, st *store.Store, mail mailer.Mailer, sched Nudger) http.Han
 	mux.HandleFunc("GET /v1/hosts/{id}", s.requireCustomer(s.handleGetHost))
 	mux.HandleFunc("DELETE /v1/hosts/{id}", s.requireCustomer(s.handleDeleteHost))
 
+	// Shadow-billing comparison view (Phase 4.1): computed usage vs the manual
+	// weekly statements. Admin-only; nothing charges off this.
+	mux.HandleFunc("GET /v1/admin/billing", s.requireAdmin(s.handleAdminBilling))
+
 	mux.HandleFunc("POST /v1/admin/hosts", s.requireAdmin(s.handleAdminCreateHost))
 	mux.HandleFunc("GET /v1/admin/hosts", s.requireAdmin(s.handleAdminListHosts))
 	mux.HandleFunc("PATCH /v1/admin/hosts/{id}", s.requireAdmin(s.handleAdminPatchHost))

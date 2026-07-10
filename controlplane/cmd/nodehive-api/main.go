@@ -14,6 +14,7 @@ import (
 
 	"nodehive/controlplane/internal/alerter"
 	"nodehive/controlplane/internal/mailer"
+	"nodehive/controlplane/internal/metering"
 	"nodehive/controlplane/internal/scheduler"
 	"nodehive/controlplane/internal/server"
 	"nodehive/controlplane/internal/store"
@@ -78,6 +79,12 @@ func main() {
 	}
 	go sched.Run(ctx)
 	go swp.Run(ctx)
+	// NH_BILLING_SHADOW=1 runs the Phase 4.1 metering job (computes weekly
+	// usage_lines from the events ledger; charges NOTHING). Default off.
+	if env("NH_BILLING_SHADOW", "") == "1" {
+		go metering.New(st, time.Hour).Run(ctx)
+		log.Printf("metering: shadow-billing job on (hourly)")
+	}
 	alrt := alerter.New(st, mail, 60*time.Second, env("NH_HEALTHCHECK_URL", ""))
 	go alrt.Run(ctx)
 
