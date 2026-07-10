@@ -20,6 +20,38 @@ deleted, but a product mechanism neutralizes it — stated honestly). Sources at
 | C9 | Transparent GPU checkpointing "fragile" | **YES (tooling matured)** | cuda-checkpoint + CRIU is now upstream (CRIU 4.0+, driver 550+, Podman integration); the hard constraint — identical GPU + driver on both ends — is EXACTLY what our `CompatClass` (instance_type@image_version) scheduler key already enforces. §4.2 upgrades from "deferred, fragile" to "buildable next": agent-side criu+cuda-checkpoint shuttle mode for zero-code-change resume of non-interactive jobs. Limits to state honestly: x64, no UVM/IPC/NCCL yet, same-GPU restore. |
 | C10/C11 | No secret bootstrap host can't read → no unattended zero-knowledge resume | **ENGINEERED (tiered, designed)** | Unsolvable on consumer hardware without a RoT (§3 correction stands). Neutralized by the escrow tier (designed: escrow-tier.md — renter opts in from inside an unlocked session). C7's TEE host class later gives escrow a hardware-sealed home (key released only to an attested CVM), converging on zero-knowledge + unattended. |
 
+## Automation verdicts (2026-07-11, deep pass — "spike → yes" via consented host provisioning)
+
+The spikes were spikes only because a **human** did the host setup. Researched: nearly every
+step is programmatic with host consent. `agent/internal/hostprep` is the consented
+auto-provisioner that performs them (preview every change; apply only on explicit opt-in).
+
+| Host step | Automatable? | Mechanism |
+|---|---|---|
+| Enable Hyper-V / VM Platform (Windows) | **YES** | DISM `/Enable-Feature` (resumable reboot) |
+| GeForce-under-DDA unlock (Windows) | **YES** | write `RmGpuVmMode` registry key; `Dismount-VMHostAssignableDevice -Force` + `Add-VMAssignableDevice`; MMIO via `Set-VM -HighMemoryMappedIoSpace` |
+| **IOMMU/VT-d firmware toggle** | **YES on OEM** (Dell/HP/Lenovo), **guided on non-OEM** | vendor WMI: Dell `DellBIOSProvider`/`root\dcim`, HP `root\HP\InstrumentedBIOS`, Lenovo `Lenovo_SetBiosSetting`+`SaveBiosSettings`. No interface on ASUS/MSI/Gigabyte consumer boards ⇒ one guided step (this test laptop, an ASUS FX705DD, is exactly that case). |
+| IOMMU + vfio bind (Linux) | **YES** | GRUB `amd_iommu=on/intel_iommu=on iommu=pt`, `/etc/modprobe.d/vfio.conf ids=`, `update-initramfs`; dynamic libvirt-hook bind also available |
+| Laptop vBIOS (unreadable ROM) | **YES** | rom-file passthrough — B3 already built (`config.rom_file` + extraction runbook) |
+| Enable CPU virtualization (VT-x/SVM) | **YES on OEM** / guided else | same vendor-WMI path as IOMMU |
+
+**The only genuine walls (told plainly, not hidden):** (1) the firmware toggle on non-OEM
+consumer boards with no WMI BIOS interface — one physical UEFI step, and many enthusiasts
+already have it on; (2) live-memory encryption on consumer gaming GPUs (C7) — no TEE silicon,
+period, until the RTX PRO 6000 / Blackwell host class. Everything else the host clicks "allow"
+once and the agent does.
+
+**BUILT 2026-07-11 — `agent/internal/hostprep` + `cmd/nodehive-hostprep`:** the consented
+auto-provisioner. Pure `Plan()` turns the gpudetect verdict + host facts (maker → firmware
+reachability, CPU vendor) into typed `Action`s, each AUTOMATIC or GUIDED with an exact
+"what changes" preview, reboot flag, and reversibility; golden-tested GRUB/vfio generators;
+OS apply layers (DISM Hyper-V, RmGpuVmMode registry, Dell/HP/Lenovo firmware-WMI routing,
+Linux GRUB+vfio+initramfs, `Revert` returns the GPU). CLI previews by default, applies only
+on `--apply --i-consent`. **Live-proven on the ASUS FX705DD** (Home + GeForce): correctly
+auto-plans the GeForce unlock, keeps the paid Pro upgrade guided, changes nothing without
+consent. This is the "spike → yes" mechanism: on a Dell/HP/Lenovo host, every step incl. the
+IOMMU firmware toggle is one consent click; the only residual is the two walls above.
+
 ## What changed in our plans today
 
 1. **m4a §0 supply math improves twice:** GeForce-DDA has a known guest-side unlock to spike
