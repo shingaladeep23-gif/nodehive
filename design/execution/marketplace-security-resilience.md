@@ -141,9 +141,13 @@ at most one interval. **Not** zero-loss live migration.
   selects a **compatibility-matched host** (§5), provisions a fresh VM, **restores the last encrypted
   snapshot** into the volume, and re-hands SSH. The renter reconnects; loss ≤ one interval.
 
-### 4.2 Later path — transparent process/GPU checkpointing (fragile)
-CRIU + NVIDIA `cuda-checkpoint` for jobs that don't self-save. Deferred: it needs **near-identical
-GPU + driver + CUDA** on both ends, rare across a consumer fleet, and is Linux-guest-only.
+### 4.2 Later path — transparent process/GPU checkpointing (UN-DEFERRED 2026-07-11)
+CRIU + NVIDIA `cuda-checkpoint` for jobs that don't self-save. Original 2026-06 assessment
+("fragile, deferred") is stale: cuda-checkpoint + CRIU is now **upstream (CRIU 4.0+, driver
+550+)** with container-runtime integration, and its hard constraint — identical GPU + driver on
+both ends — is exactly what our `CompatClass` (instance_type@image_version) resume key already
+enforces. Buildable as a shuttle mode after launch. Honest limits carried: x64-only, no
+UVM/IPC/NCCL yet, restore requires the same GPU type/order. See ceilings-to-yes.md C9.
 
 ### 4.3 Honest limits (state to customers)
 - **Batch-only.** Interactive SSH sessions cannot be teleported → best-effort *restart*, not resume.

@@ -136,6 +136,13 @@ Ordered by **risk-first** (de-risk feasibility before building UI/installer — 
   "Windows B3" — the make-or-break); (2) WireGuardNT-as-service handshake + DNAT data path
   end-to-end; (3) Hyper-V VM create→SSH-banner driven from a **Session-0 LocalSystem service**.
   **Gate:** if DDA whole-GPU fails on the target GPU class, revisit §0 scope.
+  **Spike matrix updated 2026-07-11 (ceilings-to-yes.md):** (1a) DDA + guest-side `RmGpuVmMode`
+  registry key on GeForce (community-proven unlock; official DDA is Windows *Server* — client
+  SKUs are unofficial-but-working); (1b) **GPU-P single 100% partition → Ubuntu guest** (RTX
+  40-series partitions on Win11 24H2; Ubuntu officially supported on WS2025 GPU-P; dxgkrnl DKMS
+  on client — CUDA-reliable, which is the product) as the laptop-friendly cell: no dismount, no
+  second-GPU requirement. Also note driver 465+ removed NVIDIA's anti-VM block entirely on
+  KVM — a Windows-Home gaming rig is a first-class *Linux host* lead, not a dead end.
 - **M4A-1 — Windows agent core (no VM yet). DONE 2026-07-10 — live-proven on real hardware.**
   Windows Service shell (`x/sys/windows/svc` + SCM auto-restart + `service install|remove|start|stop`
   verbs) + reused Go core + winstore (DPAPI machine-scope token, crash-safe token-then-identity
