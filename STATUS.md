@@ -68,7 +68,7 @@ honestly stated ceiling (a skilled host can inspect a running VM; we say so ever
 |---|---|
 | GPU detection + host qualification tooling (gpudetect, hostcheck) — cross-compiles for Windows in CI | ✅ **DONE** |
 | Desktop host app shell (nodehive-hostapp, pure-Go local-web) | ✅ **built + ran live** 2026-07-04 (shell only) |
-| M4A-1 Windows agent core (service shell, DPAPI store, wire-identical enroll/heartbeat) | ❌ NOT BUILT — startable now, no hardware needed |
+| M4A-1 Windows agent core (service shell, DPAPI store, wire-identical enroll/heartbeat) | ✅ **DONE + live-proven** 2026-07-10 (real laptop enrolled: DRAINING, heartbeats, GTX 1050 registered, honest preflight blockers, DPAPI resume across restart) |
 | M4A-2 VM lifecycle on Hyper-V (hvshim, winnet, wgwin) | ❌ NOT BUILT (GPU half gated on M4A-0) |
 | M4A-3 self-serve host backend (`/v1/hosts`, device auth, review queue) — shared with Linux self-serve | ❌ NOT BUILT |
 | M4A-4 full onboarding/monitor desktop app · M4A-5 signed self-update + Windows go-live gate | ❌ NOT BUILT |

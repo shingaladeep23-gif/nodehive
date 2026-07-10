@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os"
 	pathpkg "path"
+	"path/filepath"
+	"runtime"
 
 	"gopkg.in/yaml.v3"
 )
@@ -57,7 +59,7 @@ func Load(path string) (Config, error) {
 		c.WGInterface = "wg0"
 	}
 	if c.StateDir == "" {
-		c.StateDir = "/var/lib/nodehive"
+		c.StateDir = DefaultStateDir()
 	}
 	for i, g := range c.GPUs {
 		if g.PCIAddress == "" {
@@ -73,6 +75,27 @@ func Load(path string) (Config, error) {
 		}
 	}
 	return c, nil
+}
+
+// DefaultStateDir is the per-OS state root: /var/lib/nodehive on Linux,
+// %ProgramData%\NodeHive on Windows (M4A-1; ACL'd by the installer).
+func DefaultStateDir() string {
+	if runtime.GOOS == "windows" {
+		pd := os.Getenv("ProgramData")
+		if pd == "" {
+			pd = `C:\ProgramData`
+		}
+		return filepath.Join(pd, "NodeHive")
+	}
+	return "/var/lib/nodehive"
+}
+
+// DefaultConfigPath is the per-OS agent.yaml location (the -config default).
+func DefaultConfigPath() string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(DefaultStateDir(), "agent.yaml")
+	}
+	return "/etc/nodehive/agent.yaml"
 }
 
 // GPUSlot returns the index of pci in the configured GPU list; the VM IP

@@ -136,10 +136,21 @@ Ordered by **risk-first** (de-risk feasibility before building UI/installer — 
   "Windows B3" — the make-or-break); (2) WireGuardNT-as-service handshake + DNAT data path
   end-to-end; (3) Hyper-V VM create→SSH-banner driven from a **Session-0 LocalSystem service**.
   **Gate:** if DDA whole-GPU fails on the target GPU class, revisit §0 scope.
-- **M4A-1 — Windows agent core (no VM yet).** Windows Service shell + reused Go core + winstore
-  (DPAPI) + winmetrics + `disk_windows` + winlog + **winpreflight readiness gate**. A Windows node
-  enrolls + heartbeats + reports GPU/readiness, **wire-identical** to a Linux host. (`Virt` is a stub
-  that emits a preflight error, like Linux `DevNoPassthrough`.)
+- **M4A-1 — Windows agent core (no VM yet). DONE 2026-07-10 — live-proven on real hardware.**
+  Windows Service shell (`x/sys/windows/svc` + SCM auto-restart + `service install|remove|start|stop`
+  verbs) + reused Go core + winstore (DPAPI machine-scope token, crash-safe token-then-identity
+  commit order via the new `enroll.Store` seam) + `disk_windows` (GetDiskFreeSpaceEx) + winlog
+  (rotating file under ProgramData + event-log source) + **winpreflight** (gpudetect verdict →
+  `preflight_errors[]`, plus the standing `virt_backend_missing` blocker that keeps M4A-1 nodes
+  un-gateable). GPU inventory auto-populates from gpudetect when the config has no `gpus:` block.
+  Acceptance run: a real Windows-Home laptop enrolled against a local control plane — DRAINING,
+  15 s heartbeats, GTX 1050 registered, real disk metrics, `wg_handshake_age_s=1<<20` (honestly
+  unreachable until wgwin), three truthful preflight blockers, DPAPI blob opaque on disk and
+  resumed across an agent restart. Notes vs the original sketch: winmetrics PDH CPU/RAM dropped
+  (the heartbeat contract has no such fields); Track S #5 attestation is OMITTED on Windows
+  (legal optional field — the report is nft-specific and a false one would quarantine the host).
+  **M4A-2 handoffs:** real `wg_pubkey` at (re-)register once wgwin exists; Windows attestation
+  vocabulary with winnet; handshake age from winipcfg; VHDX imagesync injection funcs.
 - **M4A-2 — VM lifecycle (hvshim + winnet + wgwin).** CREATE/DELETE/REBOOT → Hyper-V Gen2 VM + NAT
   + DNAT + WireGuard → real customer SSH. Non-GPU guest first, then DDA GPU. Windows analogue of
   TE-1 / TE-1b.
