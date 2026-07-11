@@ -128,6 +128,56 @@ Retires the host and revokes its credentials. `409 has_active_instances`
 while instances are on it; `409` while it is `ONLINE` (contact
 hello@nodehive.io to drain it first). `200 {"status": "retired"}`.
 
+<!-- endpoint: GET /v1/hosts/{id}/earnings -->
+### `GET /v1/hosts/{id}/earnings`
+
+Your weekly earnings for one of your hosts. `200`:
+
+```json
+{"host_id", "host_share_pct", "total_share_usd",
+ "weeks": [{"period_start", "period_end", "gpu_seconds", "gross_usd", "host_share_usd"}]}
+```
+
+`host_share_usd` is your cut (`host_share_pct`) of the GPU-time your host served,
+net of any hours the host was unreachable. `404` for hosts you don't own.
+
+## Money
+
+<!-- endpoint: GET /v1/billing -->
+### `GET /v1/billing`
+
+Your billing view. `200`:
+
+```json
+{"credit_balance_usd", "month_to_date_usd", "spend_cap_usd",
+ "invoices": [{"period_start", "period_end", "gross_usd", "credits_applied_usd", "net_usd", "status"}]}
+```
+
+Invoices are weekly; `net_usd` is `gross_usd` minus any prepaid credit applied.
+You are never charged for time a host was unreachable, or for boot time before
+your instance is RUNNING.
+
+<!-- endpoint: PUT /v1/billing/spend-cap -->
+### `PUT /v1/billing/spend-cap`
+
+Body `{"cap_usd": 50}` sets a monthly cap; `{"cap_usd": null}` removes it. Once
+this month's metered usage reaches the cap, new instances are refused with
+`spend_cap_reached` (running instances are not interrupted). `200 {"spend_cap_usd"}`.
+
+<!-- endpoint: PUT /v1/payout-account -->
+### `PUT /v1/payout-account`
+
+Where your host earnings are paid. Body `{"method": "wise", "details": {…}}`;
+`method` is one of `razorpayx`, `wise`, `mor`, `manual`. `200 {"method", "verified"}`
+(`verified` becomes true after KYC review).
+
+<!-- endpoint: GET /v1/payouts -->
+### `GET /v1/payouts`
+
+Your weekly payout records. `200` list of
+`{"period_start", "period_end", "amount_usd", "status", "hold_reason", "paid_at"}`.
+`status` is `PENDING`, `HELD` (e.g. a host under review), `PAID`, or `FAILED`.
+
 ## SSH keys
 
 <!-- endpoint: POST /v1/ssh-keys -->

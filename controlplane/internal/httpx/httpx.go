@@ -36,6 +36,7 @@ const (
 	CodeAlreadyRegistered = "already_registered"
 	CodeInvalidTransition = "invalid_transition"
 	CodeHasActiveInst     = "has_active_instances"
+	CodeSpendCapReached   = "spend_cap_reached"
 	CodeInternal          = "internal_error"
 )
 

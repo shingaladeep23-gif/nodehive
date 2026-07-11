@@ -57,6 +57,47 @@ func (s *Server) handleCreateInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Spend cap (Phase 4): refuse a new instance once this month's metered spend
+	// has reached the account's cap. NULL cap = uncapped. Month-to-date is the
+	// sum of usage_lines since the month start (the metered truth; already
+	// excludes credited downtime).
+	var capUSD, mtd *float64
+	if err := s.st.Pool.QueryRow(r.Context(), `SELECT
+		(SELECT spend_cap_usd::float8 FROM accounts WHERE id=$1),
+		(SELECT SUM(amount_usd)::float8 FROM usage_lines WHERE account_id=$1 AND period_start >= date_trunc('month', now()))`,
+		p.AccountID).Scan(&capUSD, &mtd); err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	if capUSD != nil {
+		spent := 0.0
+		if mtd != nil {
+			spent = *mtd
+		}
+		if spent >= *capUSD {
+			httpx.WriteErr(w, http.StatusForbidden, httpx.CodeSpendCapReached,
+				"monthly spend cap reached; raise it in billing settings to launch more instances")
+			return
+		}
+	}
+
+	// Spend cap (Phase 4): refuse a new instance once this month's metered spend
+	// reaches the account's cap. NULL cap = uncapped. Month-to-date spend is the
+	// sum of usage_lines in the current calendar month (materialized hourly).
+	var cap *float64
+	var mtdSpend float64
+	if err := s.st.Pool.QueryRow(r.Context(), `SELECT a.spend_cap_usd,
+		COALESCE((SELECT SUM(u.amount_usd) FROM usage_lines u
+		          WHERE u.account_id=$1 AND u.period_start >= date_trunc('month', now())),0)::float8
+		FROM accounts a WHERE a.id=$1`, p.AccountID).Scan(&cap, &mtdSpend); err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	if cap != nil && mtdSpend >= *cap {
+		httpx.WriteErr(w, http.StatusForbidden, httpx.CodeSpendCapReached, "monthly spend cap reached; raise it in billing settings or contact hello@nodehive.io")
+		return
+	}
+
 	// SSH key (snapshot the text onto the row — key delete never breaks instances).
 	var pubKey string
 	err = s.st.Pool.QueryRow(r.Context(),

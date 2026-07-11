@@ -171,4 +171,126 @@ func TestRunPeriodDB(t *testing.T) {
 	if billable != 10*3600 {
 		t.Fatalf("recompute changed the math: %d", billable)
 	}
+
+	// Host earnings: 65% of the 8 billed hours' gross, attributed to the host.
+	var secs int64
+	var gross, share float64
+	var owner *string
+	if err := st.Pool.QueryRow(ctx, `SELECT gpu_seconds, gross_usd::float8, host_share_usd::float8, owner_account_id::text
+		FROM host_earnings WHERE host_id=$1 AND period_start=$2`, host, ps).Scan(&secs, &gross, &share, &owner); err != nil {
+		t.Fatalf("host_earnings: %v", err)
+	}
+	if secs != 8*3600 {
+		t.Fatalf("host gpu_seconds should be net 8h, got %d", secs)
+	}
+	if want := gross * HostSharePct; share < want-0.001 || share > want+0.001 {
+		t.Fatalf("host share must be 65%% of gross: got %f want %f", share, want)
+	}
+	if owner != nil {
+		t.Fatal("a founder-curated host (no account_id) must have NULL owner earnings")
+	}
+
+	// Invoices: one PENDING invoice for the renter equal to the usage.
+	if err := m.RunInvoices(ctx, ps); err != nil {
+		t.Fatalf("RunInvoices: %v", err)
+	}
+	var net, applied float64
+	var istatus string
+	if err := st.Pool.QueryRow(ctx, `SELECT net_usd::float8, credits_applied_usd::float8, status
+		FROM invoices WHERE account_id=$1 AND period_start=$2`, acct, ps).Scan(&net, &applied, &istatus); err != nil {
+		t.Fatalf("invoice: %v", err)
+	}
+	if istatus != "PENDING" || applied != 0 || net < amount-0.001 || net > amount+0.001 {
+		t.Fatalf("invoice net should equal usage with no credit: net=%f applied=%f status=%s (usage=%f)", net, applied, istatus, amount)
+	}
+
+	// A prepaid credit reduces the next recompute's net.
+	ex(`INSERT INTO account_credits (id, account_id, amount_usd, reason) VALUES (gen_random_uuid(),$1,$2,'topup')`, acct, 1.0)
+	if err := m.RunInvoices(ctx, ps); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Pool.QueryRow(ctx, `SELECT net_usd::float8, credits_applied_usd::float8 FROM invoices WHERE account_id=$1 AND period_start=$2`, acct, ps).Scan(&net, &applied)
+	if applied < 0.999 || applied > 1.001 || net < amount-1.001 || net > amount-0.999 {
+		t.Fatalf("credit must reduce net by 1.0: net=%f applied=%f (usage=%f)", net, applied, amount)
+	}
+
+	// Payouts: this host has no owner, so no payout row is produced.
+	if err := m.RunPayouts(ctx, ps); err != nil {
+		t.Fatalf("RunPayouts: %v", err)
+	}
+	var payoutCount int
+	_ = st.Pool.QueryRow(ctx, `SELECT count(*) FROM payouts`).Scan(&payoutCount)
+	if payoutCount != 0 {
+		t.Fatalf("a curated (owner-less) host must yield no payout, got %d", payoutCount)
+	}
+}
+
+// A self-serve host with an owner produces a payout; a payout hold on the host
+// makes it HELD, not PENDING.
+func TestPayoutOwnerAndHold(t *testing.T) {
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		t.Skip("DATABASE_URL not set; skipping metering DB tests")
+	}
+	ctx := context.Background()
+	st, err := store.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Pool.Close() })
+	if _, err := st.Pool.Exec(ctx, `DROP SCHEMA public CASCADE; CREATE SCHEMA public`); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Migrate(ctx, "../../../migrations"); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		acct = "00000000-0000-7000-8000-0000000000a2"
+		host = "00000000-0000-7000-8000-0000000000b2"
+		inst = "00000000-0000-7000-8000-0000000000d2"
+	)
+	ex := func(q string, args ...any) {
+		t.Helper()
+		if _, err := st.Pool.Exec(ctx, q, args...); err != nil {
+			t.Fatalf("exec %q: %v", q, err)
+		}
+	}
+	ev := func(entityType, entityID, typ string, ts time.Time, payload string) {
+		ex(`INSERT INTO events (occurred_at, actor_type, entity_type, entity_id, event_type, payload)
+			VALUES ($1,'system',$2,$3,$4,$5::jsonb)`, ts, entityType, entityID, typ, payload)
+	}
+	ex(`INSERT INTO accounts (id, email, password_hash) VALUES ($1,'owner@test','x')`, acct)
+	ex(`INSERT INTO hosts (id, name, status, instance_type_id, port_block_start, disk_budget_gb, account_id)
+		VALUES ($1,'owned-host','ONLINE','rtx4090.1x',20000,1000,$2)`, host, acct)
+	ex(`INSERT INTO instances (id, account_id, state, instance_type_id, ssh_public_key)
+		VALUES ($1,$2,'DESTROYED','rtx4090.1x','k')`, inst, acct)
+	ev("instance", inst, "instance.scheduled", at(0), `{"host_id":"`+host+`"}`)
+	ev("instance", inst, "instance.running", at(1), `null`)
+	ev("instance", inst, "instance.destroyed", at(3), `null`)
+
+	m := New(st, time.Hour)
+	if err := m.RunPeriod(ctx, ps, far); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.RunPayouts(ctx, ps); err != nil {
+		t.Fatal(err)
+	}
+	var amount float64
+	var status string
+	if err := st.Pool.QueryRow(ctx, `SELECT amount_usd::float8, status FROM payouts WHERE account_id=$1 AND period_start=$2`, acct, ps).Scan(&amount, &status); err != nil {
+		t.Fatalf("payout: %v", err)
+	}
+	if status != "PENDING" || amount <= 0 {
+		t.Fatalf("owned host should yield a PENDING payout > 0: status=%s amount=%f", status, amount)
+	}
+
+	// Attestation quarantine → payout hold → HELD on recompute.
+	ex(`UPDATE hosts SET payout_hold=true WHERE id=$1`, host)
+	if err := m.RunPayouts(ctx, ps); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Pool.QueryRow(ctx, `SELECT status FROM payouts WHERE account_id=$1 AND period_start=$2`, acct, ps).Scan(&status)
+	if status != "HELD" {
+		t.Fatalf("payout hold must make the payout HELD, got %s", status)
+	}
 }

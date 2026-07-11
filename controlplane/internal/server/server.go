@@ -81,11 +81,21 @@ func New(cfg Config, st *store.Store, mail mailer.Mailer, sched Nudger) http.Han
 	mux.HandleFunc("POST /v1/hosts", s.requireCustomer(s.handleCreateHost))
 	mux.HandleFunc("GET /v1/hosts", s.requireCustomer(s.handleListHosts))
 	mux.HandleFunc("GET /v1/hosts/{id}", s.requireCustomer(s.handleGetHost))
+	mux.HandleFunc("GET /v1/hosts/{id}/earnings", s.requireCustomer(s.handleHostEarnings))
 	mux.HandleFunc("DELETE /v1/hosts/{id}", s.requireCustomer(s.handleDeleteHost))
+
+	// Money (Phase 4): renter billing + host payouts. Reads materialized records.
+	mux.HandleFunc("GET /v1/billing", s.requireCustomer(s.handleBilling))
+	mux.HandleFunc("PUT /v1/billing/spend-cap", s.requireCustomer(s.handleSetSpendCap))
+	mux.HandleFunc("PUT /v1/payout-account", s.requireCustomer(s.handleSetPayoutAccount))
+	mux.HandleFunc("GET /v1/payouts", s.requireCustomer(s.handlePayouts))
 
 	// Shadow-billing comparison view (Phase 4.1): computed usage vs the manual
 	// weekly statements. Admin-only; nothing charges off this.
 	mux.HandleFunc("GET /v1/admin/billing", s.requireAdmin(s.handleAdminBilling))
+	mux.HandleFunc("POST /v1/admin/billing/run", s.requireAdmin(s.handleAdminBillingRun))
+	mux.HandleFunc("GET /v1/admin/payouts", s.requireAdmin(s.handleAdminPayouts))
+	mux.HandleFunc("POST /v1/admin/payouts/{id}/mark-paid", s.requireAdmin(s.handleAdminMarkPaid))
 
 	mux.HandleFunc("POST /v1/admin/hosts", s.requireAdmin(s.handleAdminCreateHost))
 	mux.HandleFunc("GET /v1/admin/hosts", s.requireAdmin(s.handleAdminListHosts))
