@@ -89,9 +89,9 @@ honestly stated ceiling (a skilled host can inspect a running VM; we say so ever
 | Requirement | Status |
 |---|---|
 | Billing events seam + manual credit SQL | ✅ **DONE** (every state change emits an event in-tx) |
-| Automated metering → invoices, prepaid credits, spend caps, shadow-billing | 🟡 **shadow-metering core BUILT** 2026-07-10 (weekly usage_lines from the events ledger incl. R-25 unreachable credits + resume gaps; NH_BILLING_SHADOW flag; admin comparison endpoint). Invoicing/credits/caps ride on top after the ≥2-week shadow window; P1 still uses manual statements by design |
-| Host payouts: rails selection (RazorpayX / Wise / MoR — India entity, R-42), KYC, weekly payout job | ❌ NOT BUILT + **rails decision open** |
-| Earnings surface, availability windows, dynamic multi-class catalog, trust & safety tooling | ❌ NOT BUILT (Phase 4) |
+| Automated metering → invoices, prepaid credits, spend caps, shadow-billing | ✅ **BUILT** 2026-07-11 (weekly usage_lines + invoices + prepaid credits + spend-cap enforcement, all from the events ledger; NH_BILLING_SHADOW; charge integration is the only remainder, after the ≥2-week shadow window) |
+| Host payouts: rails selection (RazorpayX / Wise / MoR — India entity, R-42), KYC, weekly payout job | 🟡 **payout backend BUILT** 2026-07-11 (weekly payout records from host_earnings, 65% split, attestation HELD, payout_accounts rails-agnostic, admin mark-paid); **rails processor integration + KYC still open** (R-42) |
+| Earnings surface, availability windows, dynamic multi-class catalog, trust & safety tooling | 🟡 **earnings + availability windows + dynamic catalog BUILT** 2026-07-11; T&S self-serve approval-queue/quota done (M4A-3), abuse tooling + Stripe Radar remain |
 
 ### G. Non-software gates (founder-ops — not code, but production blocks on them)
 
