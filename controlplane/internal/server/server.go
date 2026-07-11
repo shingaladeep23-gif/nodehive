@@ -82,6 +82,7 @@ func New(cfg Config, st *store.Store, mail mailer.Mailer, sched Nudger) http.Han
 	mux.HandleFunc("GET /v1/hosts", s.requireCustomer(s.handleListHosts))
 	mux.HandleFunc("GET /v1/hosts/{id}", s.requireCustomer(s.handleGetHost))
 	mux.HandleFunc("GET /v1/hosts/{id}/earnings", s.requireCustomer(s.handleHostEarnings))
+	mux.HandleFunc("PUT /v1/hosts/{id}/availability", s.requireCustomer(s.handleSetHostAvailability))
 	mux.HandleFunc("DELETE /v1/hosts/{id}", s.requireCustomer(s.handleDeleteHost))
 
 	// Money (Phase 4): renter billing + host payouts. Reads materialized records.

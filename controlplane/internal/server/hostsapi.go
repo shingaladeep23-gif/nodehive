@@ -7,6 +7,7 @@ package server
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"time"
 
@@ -152,6 +153,42 @@ func (s *Server) handleListHosts(w http.ResponseWriter, r *http.Request) {
 		out = append(out, h)
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// PUT /v1/hosts/{id}/availability — set the host's weekly serving schedule
+// (HOST-3). Body is the availability spec ({"windows":[...]}), or null to make
+// it always-available. Owner-scoped.
+func (s *Server) handleSetHostAvailability(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r)
+	id := r.PathValue("id")
+	body, err := io.ReadAll(io.LimitReader(r.Body, 64<<10))
+	if err != nil {
+		httpx.WriteErr(w, http.StatusUnprocessableEntity, httpx.CodeInvalidRequest, "invalid body")
+		return
+	}
+	if len(body) == 0 {
+		body = []byte("null")
+	}
+	if !domain.ValidAvailability(body) {
+		httpx.WriteErr(w, http.StatusUnprocessableEntity, httpx.CodeInvalidRequest,
+			"availability must be {\"windows\":[{\"dow\":0-6,\"start\":\"HH:MM\",\"end\":\"HH:MM\"}]} with end>start")
+		return
+	}
+	var stored []byte
+	if string(body) != "null" {
+		stored = body
+	}
+	tag, err := s.st.Pool.Exec(r.Context(), `UPDATE hosts SET availability=$3, updated_at=now()
+		WHERE id=$1 AND account_id=$2`, id, p.AccountID, stored)
+	if err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	if tag.RowsAffected() != 1 {
+		httpx.WriteErr(w, http.StatusNotFound, httpx.CodeNotFound, "host not found")
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "updated"})
 }
 
 // GET /v1/hosts/{id} — owner-scoped detail.

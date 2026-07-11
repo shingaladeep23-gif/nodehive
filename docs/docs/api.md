@@ -141,6 +141,21 @@ Your weekly earnings for one of your hosts. `200`:
 `host_share_usd` is your cut (`host_share_pct`) of the GPU-time your host served,
 net of any hours the host was unreachable. `404` for hosts you don't own.
 
+<!-- endpoint: PUT /v1/hosts/{id}/availability -->
+### `PUT /v1/hosts/{id}/availability`
+
+Set when your host serves (all times UTC). Body:
+
+```json
+{"windows": [{"dow": 1, "start": "20:00", "end": "23:59"}]}
+```
+
+`dow` is 0–6 (Sunday–Saturday); each window needs `end` > `start`. Send `null`
+(or an empty body) to be available **always**; send `{"windows": []}` to
+**pause** (serve nothing). Outside a window your host takes no new instances;
+running instances are not interrupted. `200 {"status": "updated"}`; `404` for
+hosts you don't own.
+
 ## Money
 
 <!-- endpoint: GET /v1/billing -->

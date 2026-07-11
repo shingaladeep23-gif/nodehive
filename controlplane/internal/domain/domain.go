@@ -5,6 +5,7 @@ package domain
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"regexp"
 	"strings"
 	"time"
@@ -138,3 +139,84 @@ func HostReachable(lastHeartbeat *time.Time, wgHandshakeAgeS *int, now time.Time
 var instanceNameRe = regexp.MustCompile(`^[a-z0-9-]{0,63}$`)
 
 func ValidInstanceName(s string) bool { return instanceNameRe.MatchString(s) }
+
+// availabilityWindow is one weekly recurring window (UTC).
+type availabilityWindow struct {
+	DOW   int    `json:"dow"`   // 0..6, Sunday..Saturday (time.Weekday)
+	Start string `json:"start"` // "HH:MM"
+	End   string `json:"end"`   // "HH:MM", must be > Start (no wrap; split at midnight)
+}
+
+type availabilitySpec struct {
+	Windows *[]availabilityWindow `json:"windows"`
+}
+
+// AvailableAt reports whether a host with the given availability JSON is serving
+// at now (UTC). NULL/absent/`null`/no `windows` key = always available (the
+// default). An explicit empty windows list = paused. Otherwise available only
+// inside a matching weekly window. Malformed JSON fails safe to available (a
+// bad schedule must never silently strand a host).
+func AvailableAt(availability []byte, now time.Time) bool {
+	if len(availability) == 0 || string(availability) == "null" {
+		return true
+	}
+	var spec availabilitySpec
+	if err := json.Unmarshal(availability, &spec); err != nil || spec.Windows == nil {
+		return true
+	}
+	nowMin := minuteOfDay(now)
+	for _, w := range *spec.Windows {
+		if w.DOW != int(now.UTC().Weekday()) {
+			continue
+		}
+		s, ok1 := parseHHMM(w.Start)
+		e, ok2 := parseHHMM(w.End)
+		if ok1 && ok2 && nowMin >= s && nowMin < e {
+			return true
+		}
+	}
+	return false
+}
+
+// ValidAvailability reports whether the JSON is a well-formed schedule the API
+// will accept (used by the availability endpoint).
+func ValidAvailability(availability []byte) bool {
+	if len(availability) == 0 || string(availability) == "null" {
+		return true
+	}
+	var spec availabilitySpec
+	if err := json.Unmarshal(availability, &spec); err != nil {
+		return false
+	}
+	if spec.Windows == nil {
+		return true
+	}
+	for _, w := range *spec.Windows {
+		if w.DOW < 0 || w.DOW > 6 {
+			return false
+		}
+		s, ok1 := parseHHMM(w.Start)
+		e, ok2 := parseHHMM(w.End)
+		if !ok1 || !ok2 || e <= s {
+			return false
+		}
+	}
+	return true
+}
+
+func minuteOfDay(t time.Time) int {
+	t = t.UTC()
+	return t.Hour()*60 + t.Minute()
+}
+
+func parseHHMM(s string) (int, bool) {
+	if len(s) != 5 || s[2] != ':' {
+		return 0, false
+	}
+	h := (int(s[0]-'0'))*10 + int(s[1]-'0')
+	m := (int(s[3]-'0'))*10 + int(s[4]-'0')
+	if h < 0 || h > 23 || m < 0 || m > 59 || s[0] < '0' || s[0] > '9' || s[3] < '0' || s[3] > '9' {
+		return 0, false
+	}
+	return h*60 + m, true
+}

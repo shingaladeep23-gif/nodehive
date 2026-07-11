@@ -92,10 +92,11 @@ func (s *Scheduler) PlacePending(ctx context.Context) error {
 }
 
 type candidate struct {
-	hostID     string
-	blockStart int
-	blockSize  int
-	cursor     int
+	hostID       string
+	blockStart   int
+	blockSize    int
+	cursor       int
+	availability []byte // host serving schedule (HOST-3); nil = always available
 }
 
 // placeOpts carries the optional constraints of a placement attempt.
@@ -194,7 +195,7 @@ func (s *Scheduler) placeOne(ctx context.Context, instanceID string, opts placeO
 	// other checks still apply. Rank: active count ASC, created_at ASC.
 	rows, err := s.St.Pool.Query(ctx, `
 		SELECT h.id::text, h.port_block_start, h.port_block_size,
-		       COALESCE(h.port_cursor, h.port_block_start - 1)
+		       COALESCE(h.port_cursor, h.port_block_start - 1), h.availability
 		FROM hosts h
 		WHERE h.instance_type_id = $1
 		  AND h.last_heartbeat_at > now() - interval '60 seconds'
@@ -226,7 +227,7 @@ func (s *Scheduler) placeOne(ctx context.Context, instanceID string, opts placeO
 	var cands []candidate
 	for rows.Next() {
 		var c candidate
-		if err := rows.Scan(&c.hostID, &c.blockStart, &c.blockSize, &c.cursor); err != nil {
+		if err := rows.Scan(&c.hostID, &c.blockStart, &c.blockSize, &c.cursor, &c.availability); err != nil {
 			rows.Close()
 			return false, err
 		}
@@ -238,7 +239,15 @@ func (s *Scheduler) placeOne(ctx context.Context, instanceID string, opts placeO
 	if resumeCkpt != nil {
 		restoreCkpt = *resumeCkpt
 	}
+	now := time.Now().UTC()
 	for _, c := range cands {
+		// HOST-3 availability: skip a host outside its serving window (an admin
+		// pin bypasses it — the founder is placing deliberately). Running
+		// instances are unaffected; if the host powers off at window close the
+		// resume path handles it.
+		if pinHostID == "" && !domain.AvailableAt(c.availability, now) {
+			continue
+		}
 		placed, err := s.allocate(ctx, instanceID, c, imageVersion, sshKey, restoreCkpt, vcpus, ramMB, diskGB, dataDiskGB)
 		if err != nil {
 			log.Printf("scheduler: allocate on %s: %v (trying next host)", c.hostID, err)

@@ -303,6 +303,39 @@ func TestDataDiskStableAcrossReplace(t *testing.T) {
 	}
 }
 
+// Availability windows (HOST-3): a host outside its serving window receives no
+// placement; a null/always-on window places normally.
+func TestAvailabilityWindowGatesPlacement(t *testing.T) {
+	st, s := rsetup(t)
+	ctx := context.Background()
+	seedFleet(t, st, `[]`, "ignored")
+
+	// A window that never matches "now" (a fixed far-past single minute is hard;
+	// instead pause the host with an explicit empty window).
+	rex(t, st, `UPDATE hosts SET availability='{"windows":[]}'::jsonb WHERE id=$1`, rhost)
+	if placed, err := s.placeOne(ctx, rinst, placeOpts{}); err != nil || placed {
+		t.Fatalf("paused host must get no placement: placed=%v err=%v", placed, err)
+	}
+
+	// Clear to always-on → places.
+	rex(t, st, `UPDATE hosts SET availability=NULL WHERE id=$1`, rhost)
+	if placed, err := s.placeOne(ctx, rinst, placeOpts{}); err != nil || !placed {
+		t.Fatalf("always-on host must place: placed=%v err=%v", placed, err)
+	}
+}
+
+// An admin pin bypasses the availability window (deliberate founder placement).
+func TestAvailabilityPinBypass(t *testing.T) {
+	st, s := rsetup(t)
+	ctx := context.Background()
+	seedFleet(t, st, `[]`, "ignored")
+	rex(t, st, `UPDATE hosts SET status='DRAINING', availability='{"windows":[]}'::jsonb WHERE id=$1`, rhost)
+
+	if placed, err := s.placeOne(ctx, rinst, placeOpts{pinHostID: rhost}); err != nil || !placed {
+		t.Fatalf("admin pin must bypass the availability window: placed=%v err=%v", placed, err)
+	}
+}
+
 func TestCompatClass(t *testing.T) {
 	if got := CompatClass("rtx4090.1x", "img-v2"); got != "rtx4090.1x@img-v2" {
 		t.Fatalf("CompatClass: %s", got)

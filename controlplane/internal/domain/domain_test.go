@@ -105,3 +105,59 @@ func TestHostReachable(t *testing.T) {
 		t.Fatal("missing data must be unreachable")
 	}
 }
+
+// Availability windows (HOST-3): NULL/empty = always on; explicit windows gate
+// by weekday + clock (UTC); malformed fails safe to available.
+func TestAvailableAt(t *testing.T) {
+	// Wednesday 2026-06-03 21:30 UTC (Weekday 3).
+	wed2130 := time.Date(2026, 6, 3, 21, 30, 0, 0, time.UTC)
+	wed0900 := time.Date(2026, 6, 3, 9, 0, 0, 0, time.UTC)
+
+	if !AvailableAt(nil, wed2130) || !AvailableAt([]byte("null"), wed2130) {
+		t.Fatal("NULL/null availability must be always-on")
+	}
+	// Explicit empty = paused.
+	if AvailableAt([]byte(`{"windows":[]}`), wed2130) {
+		t.Fatal("empty windows must mean paused")
+	}
+	// Window Wed 20:00-23:59 covers 21:30 but not 09:00.
+	night := []byte(`{"windows":[{"dow":3,"start":"20:00","end":"23:59"}]}`)
+	if !AvailableAt(night, wed2130) {
+		t.Fatal("21:30 must be inside the 20:00-23:59 window")
+	}
+	if AvailableAt(night, wed0900) {
+		t.Fatal("09:00 must be outside the window")
+	}
+	// Wrong weekday (Thursday) → closed.
+	thu2130 := wed2130.AddDate(0, 0, 1)
+	if AvailableAt(night, thu2130) {
+		t.Fatal("a Wed-only window must not open on Thursday")
+	}
+	// Malformed → fail safe to available.
+	if !AvailableAt([]byte(`{"windows":`), wed2130) {
+		t.Fatal("malformed availability must fail safe to available")
+	}
+}
+
+func TestValidAvailability(t *testing.T) {
+	good := [][]byte{
+		nil, []byte("null"), []byte(`{"windows":[]}`),
+		[]byte(`{"windows":[{"dow":0,"start":"00:00","end":"23:59"}]}`),
+	}
+	for _, g := range good {
+		if !ValidAvailability(g) {
+			t.Fatalf("should be valid: %s", g)
+		}
+	}
+	bad := [][]byte{
+		[]byte(`{"windows":[{"dow":7,"start":"01:00","end":"02:00"}]}`), // dow out of range
+		[]byte(`{"windows":[{"dow":1,"start":"05:00","end":"05:00"}]}`), // end<=start
+		[]byte(`{"windows":[{"dow":1,"start":"5:00","end":"6:00"}]}`),   // bad HH:MM
+		[]byte(`{not json`),
+	}
+	for _, b := range bad {
+		if ValidAvailability(b) {
+			t.Fatalf("should be invalid: %s", b)
+		}
+	}
+}
