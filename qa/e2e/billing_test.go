@@ -111,11 +111,14 @@ func TestMoneyLayerEndToEnd(t *testing.T) {
 		t.Fatal("approve host ONLINE")
 	}
 
-	// Rent on it, accrue time, delete.
+	// Rent on it (the host was auto-classed from its reported GPU — REN-6 —
+	// so rent that class), accrue time, delete.
+	var class string
+	_ = e.st.Pool.QueryRow(context.Background(), `SELECT instance_type_id FROM hosts WHERE id=$1`, hr.HostID).Scan(&class)
 	var inst struct {
 		ID string `json:"id"`
 	}
-	if s := e.do("POST", "/v1/instances", map[string]any{"ssh_key_id": keys[0].ID, "name": "earner-vm", "host_id": hr.HostID}, &inst, ""); s != 201 {
+	if s := e.do("POST", "/v1/instances", map[string]any{"ssh_key_id": keys[0].ID, "name": "earner-vm", "host_id": hr.HostID, "instance_type": class}, &inst, ""); s != 201 {
 		t.Fatalf("create instance: %d", s)
 	}
 	e.waitInstanceState(inst.ID, "RUNNING", 25*time.Second)

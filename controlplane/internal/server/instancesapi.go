@@ -113,8 +113,9 @@ func (s *Server) handleCreateInstance(w http.ResponseWriter, r *http.Request) {
 
 	typeID := req.InstanceType
 	if typeID == "" {
-		// Optional while exactly one class exists (R-03).
-		if err := s.st.Pool.QueryRow(r.Context(), `SELECT id FROM instance_types LIMIT 1`).Scan(&typeID); err != nil {
+		// Optional (R-03): default to the canonical launch class, else any.
+		if err := s.st.Pool.QueryRow(r.Context(),
+			`SELECT id FROM instance_types ORDER BY (id='rtx4090.1x') DESC, price_usd_hour DESC LIMIT 1`).Scan(&typeID); err != nil {
 			httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
 			return
 		}

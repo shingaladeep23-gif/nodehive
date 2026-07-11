@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"nodehive/controlplane/internal/auth"
+	"nodehive/controlplane/internal/catalog"
 	"nodehive/controlplane/internal/domain"
 	"nodehive/controlplane/internal/httpx"
 	"nodehive/controlplane/internal/store"
@@ -81,6 +82,21 @@ func (s *Server) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 		if _, err := tx.Exec(ctx, `INSERT INTO gpus (id, host_id, pci_address, model, vram_mb, status)
 			VALUES ($1,$2,$3,$4,$5,'AVAILABLE') ON CONFLICT (host_id, pci_address) DO NOTHING`,
 			auth.NewUUIDv7(), hostID, g.PCIAddress, g.Model, g.VRAMMB); err != nil {
+			httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+			return
+		}
+	}
+	// Dynamic catalog (REN-6): stamp a SELF-SERVE host's class from the GPU it
+	// actually reports (authoritative over the provisional class, like
+	// disk_budget auto-correct, R-15). Curated/admin hosts (account_id NULL)
+	// keep the founder's deliberately-chosen class. Only applies when the mapped
+	// class exists AND is self-serve-eligible; otherwise the provisional stands.
+	if len(req.GPUs) > 0 {
+		class := catalog.ClassForGPU(req.GPUs[0].Model, req.GPUs[0].VRAMMB)
+		if _, err := tx.Exec(ctx, `UPDATE hosts SET instance_type_id=$2, updated_at=now()
+			WHERE id=$1 AND account_id IS NOT NULL
+			  AND EXISTS (SELECT 1 FROM instance_types t WHERE t.id=$2 AND t.is_selfserve)`,
+			hostID, class); err != nil {
 			httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
 			return
 		}

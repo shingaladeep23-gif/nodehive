@@ -60,7 +60,9 @@ func (s *Server) handleCreateHost(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var typeID string
-	if err := s.st.Pool.QueryRow(r.Context(), `SELECT id FROM instance_types LIMIT 1`).Scan(&typeID); err != nil {
+	// Provisional class; register reassigns it from the reported GPU (REN-6).
+	if err := s.st.Pool.QueryRow(r.Context(),
+		`SELECT id FROM instance_types ORDER BY (id='rtx4090.1x') DESC, price_usd_hour DESC LIMIT 1`).Scan(&typeID); err != nil {
 		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
 		return
 	}

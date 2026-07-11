@@ -374,14 +374,22 @@ func TestSprint1EndToEnd(t *testing.T) {
 		if !d.Reachable {
 			t.Fatal("host_reachable must be true")
 		}
-		// instance-types availability: the only GPU is ALLOCATED -> 0.
+		// instance-types availability (multi-class catalog): the rtx4090.1x host's
+		// only GPU is ALLOCATED -> 0 available in that class; other classes have
+		// no hosts so also 0.
 		var types []struct {
 			ID             string `json:"id"`
 			AvailableCount int    `json:"available_count"`
 		}
 		e.do("GET", "/v1/instance-types", nil, &types, "")
-		if len(types) != 1 || types[0].ID != "rtx4090.1x" || types[0].AvailableCount != 0 {
-			t.Fatalf("instance-types: %+v", types)
+		var launch *int
+		for i := range types {
+			if types[i].ID == "rtx4090.1x" {
+				launch = &types[i].AvailableCount
+			}
+		}
+		if launch == nil || *launch != 0 {
+			t.Fatalf("rtx4090.1x must be present with 0 available: %+v", types)
 		}
 	})
 

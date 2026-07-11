@@ -112,10 +112,13 @@ func TestSelfServeHostOnboarding(t *testing.T) {
 		ID string `json:"id"`
 	}
 	e.do("GET", "/v1/ssh-keys", nil, &keys, "")
+	// Rent the class the host was auto-assigned from its reported GPU (REN-6).
+	var class string
+	_ = e.st.Pool.QueryRow(ctx, `SELECT instance_type_id FROM hosts WHERE id=$1`, hr.HostID).Scan(&class)
 	var inst struct {
 		ID string `json:"id"`
 	}
-	if s := e.do("POST", "/v1/instances", map[string]string{"ssh_key_id": keys[0].ID, "name": "on-selfserve"}, &inst, ""); s != 201 {
+	if s := e.do("POST", "/v1/instances", map[string]string{"ssh_key_id": keys[0].ID, "name": "on-selfserve", "instance_type": class}, &inst, ""); s != 201 {
 		t.Fatal("create instance")
 	}
 	e.waitInstanceState(inst.ID, "RUNNING", 25*time.Second)
@@ -197,5 +200,60 @@ func TestDeviceAuthorizationFlow(t *testing.T) {
 	// A bogus code approval fails closed.
 	if s := e.do("POST", "/v1/auth/device/approve", map[string]string{"user_code": "ZZZZ-ZZZZ"}, nil, ""); s != 404 {
 		t.Fatal("unknown user_code must 404")
+	}
+}
+
+// REN-6 dynamic catalog: a self-serve host is auto-classed from the GPU its
+// agent reports (mockhived reports "RTX 4090 24GB" -> rtx4090.24g), while a
+// curated/admin host keeps the founder-chosen class.
+func TestDynamicCatalogClassing(t *testing.T) {
+	e := startEnv(t)
+	ctx := context.Background()
+
+	// Self-serve host.
+	if s := e.do("POST", "/v1/auth/signup", map[string]string{"email": "cat@e2e.test", "password": "a-very-long-password"}, nil, ""); s != 201 {
+		t.Fatal("signup")
+	}
+	e.verifyLastEmail()
+	var hr struct {
+		HostID          string `json:"host_id"`
+		EnrollmentToken string `json:"enrollment_token"`
+	}
+	if s := e.do("POST", "/v1/hosts", map[string]string{"name": "auto-classed"}, &hr, ""); s != 201 {
+		t.Fatalf("self-serve host: %d", s)
+	}
+	startMockAgent(t, e, hr.EnrollmentToken)
+	waitHostHeartbeat(t, e, hr.HostID, 10*time.Second)
+
+	var class string
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		_ = e.st.Pool.QueryRow(ctx, `SELECT instance_type_id FROM hosts WHERE id=$1`, hr.HostID).Scan(&class)
+		if class == "rtx4090.24g" {
+			break
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	if class != "rtx4090.24g" {
+		t.Fatalf("self-serve host must be auto-classed from its GPU to rtx4090.24g, got %q", class)
+	}
+
+	// Curated/admin host with the same reported GPU keeps its founder class.
+	e.sql(`UPDATE accounts SET is_admin=true WHERE email='cat@e2e.test'`)
+	var ar struct {
+		HostID          string `json:"host_id"`
+		EnrollmentToken string `json:"enrollment_token"`
+	}
+	if s := e.do("POST", "/v1/admin/hosts", map[string]any{
+		"name": "curated", "instance_type": "rtx4090.1x", "port_block_start": 30000, "disk_budget_gb": 500,
+	}, &ar, ""); s != 201 {
+		t.Fatalf("admin host: %d", s)
+	}
+	startMockAgent(t, e, ar.EnrollmentToken)
+	waitHostHeartbeat(t, e, ar.HostID, 10*time.Second)
+	var curatedClass string
+	_ = e.st.Pool.QueryRow(ctx, `SELECT instance_type_id FROM hosts WHERE id=$1`, ar.HostID).Scan(&curatedClass)
+	if curatedClass != "rtx4090.1x" {
+		t.Fatalf("curated host must keep the founder-chosen class, got %q", curatedClass)
 	}
 }
