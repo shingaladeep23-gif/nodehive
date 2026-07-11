@@ -74,6 +74,10 @@ jobs:
         run: python3 docs/registry/check-verbatim.py
       - name: customer /v1 docs sync (R-39)
         run: bash docs/tools/check-api-sync.sh
+      - name: OpenAPI spec sync (5.6)
+        run: |
+          pip install -q pyyaml
+          bash docs/tools/check-openapi-sync.sh
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - name: docs build (strict)

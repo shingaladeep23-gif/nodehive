@@ -3,6 +3,9 @@
 Base URL: `https://api.nodehive.io`. This page documents the customer API
 only. Everything the dashboard does goes through these same endpoints.
 
+A machine-readable [OpenAPI 3.1 spec](openapi.yaml) is kept in lockstep with
+this page (CI enforces it).
+
 ## Conventions
 
 - JSON request and response bodies; IDs are UUIDs; timestamps are UTC ISO-8601.

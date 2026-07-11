@@ -1,0 +1,524 @@
+openapi: 3.1.0
+info:
+  title: NodeHive API
+  version: "1.0"
+  description: >
+    Customer API for the NodeHive GPU marketplace. Rent whole-GPU instances over
+    SSH, or enrol your own machine as a host and earn. All paths are under /v1.
+    Kept in three-way sync with docs/api.md and the server routes
+    (docs/tools/check-openapi-sync.sh).
+servers:
+  - url: https://api.nodehive.io
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: nh_session
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: An API key (nh_live_...). Some endpoints are session-only.
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
+    SSHKey:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        fingerprint: { type: string }
+        created_at: { type: string, format: date-time }
+    InstanceType:
+      type: object
+      properties:
+        id: { type: string, example: rtx4090.1x }
+        gpu_model: { type: string }
+        vcpus: { type: integer }
+        ram_gb: { type: integer }
+        disk_gb: { type: integer }
+        price_usd_hour: { type: number }
+        available_count: { type: integer }
+    Instance:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        state:
+          type: string
+          enum: [REQUESTED, SCHEDULED, PROVISIONING, RUNNING, DELETING, DESTROYED, FAILED]
+        error_message: { type: [string, "null"] }
+        instance_type: { type: string }
+        ssh_port: { type: [integer, "null"] }
+        ssh_command: { type: [string, "null"] }
+        image_version: { type: [string, "null"] }
+        host_reachable: { type: boolean }
+        host_key_fingerprints:
+          type: array
+          items: { type: string }
+        trusted: { type: boolean }
+        data_disk_gb: { type: [integer, "null"] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    Host:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        status: { type: string, enum: [ENROLLING, ONLINE, OFFLINE, DRAINING, RETIRED] }
+        agent_version: { type: [string, "null"] }
+        last_heartbeat_at: { type: [string, "null"], format: date-time }
+        host_reachable: { type: boolean }
+        active_instances: { type: integer }
+        created_at: { type: string, format: date-time }
+    Invoice:
+      type: object
+      properties:
+        period_start: { type: string, format: date-time }
+        period_end: { type: string, format: date-time }
+        gross_usd: { type: number }
+        credits_applied_usd: { type: number }
+        net_usd: { type: number }
+        status: { type: string, enum: [PENDING, PAID, VOID] }
+    Payout:
+      type: object
+      properties:
+        period_start: { type: string, format: date-time }
+        period_end: { type: string, format: date-time }
+        amount_usd: { type: number }
+        status: { type: string, enum: [PENDING, HELD, PAID, FAILED] }
+        hold_reason: { type: [string, "null"] }
+        paid_at: { type: [string, "null"], format: date-time }
+  responses:
+    Unauthorized:
+      description: Authentication required
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Forbidden:
+      description: Not permitted
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    NotFound:
+      description: Not found
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    Invalid:
+      description: Validation error
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+security:
+  - bearerAuth: []
+  - cookieAuth: []
+paths:
+  /v1/auth/signup:
+    post:
+      tags: [Auth]
+      summary: Create an account
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 10 }
+      responses:
+        "201": { description: Created }
+        "409": { description: Email taken, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "422": { $ref: "#/components/responses/Invalid" }
+  /v1/auth/verify-email:
+    get:
+      tags: [Auth]
+      summary: Verify email from the emailed token
+      security: []
+      parameters:
+        - { name: token, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Verified }
+        "422": { $ref: "#/components/responses/Invalid" }
+  /v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in (sets the nh_session cookie)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string }
+                password: { type: string }
+      responses:
+        "200": { description: Logged in }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { description: Rate limited }
+  /v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Log out
+      responses:
+        "200": { description: Logged out }
+  /v1/account:
+    delete:
+      tags: [Auth]
+      summary: Erase your account (GDPR right-to-erasure)
+      description: Session-only. Destroys instances, retires hosts, removes PII; keeps anonymized billing records.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm]
+              properties:
+                confirm: { type: string, enum: ["delete my account"] }
+      responses:
+        "200": { description: Deleted }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Invalid" }
+  /v1/auth/device/start:
+    post:
+      tags: [Device auth]
+      summary: Begin device authorization
+      security: []
+      responses:
+        "201":
+          description: Codes issued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  device_code: { type: string }
+                  user_code: { type: string }
+                  verification_uri: { type: string }
+                  interval: { type: integer }
+                  expires_in: { type: integer }
+  /v1/auth/device/token:
+    post:
+      tags: [Device auth]
+      summary: Poll for the device token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [device_code]
+              properties: { device_code: { type: string } }
+      responses:
+        "200":
+          description: Approved — token minted once
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string }
+                  api_key_id: { type: string }
+        "202": { description: Authorization pending }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "410": { description: Expired or already used }
+  /v1/auth/device/approve:
+    post:
+      tags: [Device auth]
+      summary: Approve a pairing code (session only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_code]
+              properties: { user_code: { type: string } }
+      responses:
+        "200": { description: Approved }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /v1/ssh-keys:
+    get:
+      tags: [SSH keys]
+      summary: List SSH keys
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/SSHKey" } }
+    post:
+      tags: [SSH keys]
+      summary: Add an SSH key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [public_key]
+              properties:
+                name: { type: string }
+                public_key: { type: string }
+      responses:
+        "201": { description: Added }
+        "409": { description: Duplicate key }
+        "422": { $ref: "#/components/responses/Invalid" }
+  /v1/ssh-keys/{id}:
+    delete:
+      tags: [SSH keys]
+      summary: Delete an SSH key
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /v1/api-keys:
+    get:
+      tags: [API keys]
+      summary: List API keys
+      responses:
+        "200": { description: OK }
+    post:
+      tags: [API keys]
+      summary: Create an API key (session only)
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { name: { type: string } } }
+      responses:
+        "201":
+          description: Created — token shown once
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { id: { type: string }, name: { type: string }, token: { type: string } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /v1/api-keys/{id}:
+    delete:
+      tags: [API keys]
+      summary: Revoke an API key
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Revoked }
+  /v1/instances:
+    get:
+      tags: [Instances]
+      summary: List instances
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Instance" } }
+    post:
+      tags: [Instances]
+      summary: Create an instance
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ssh_key_id]
+              properties:
+                ssh_key_id: { type: string }
+                instance_type: { type: string }
+                name: { type: string }
+                trusted: { type: boolean }
+      responses:
+        "201":
+          description: Created
+          content: { application/json: { schema: { $ref: "#/components/schemas/Instance" } } }
+        "403": { description: Quota or spend cap reached, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /v1/instances/{id}:
+    get:
+      tags: [Instances]
+      summary: Get an instance
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { $ref: "#/components/schemas/Instance" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [Instances]
+      summary: Destroy an instance
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "202": { description: Accepted }
+        "409": { description: Already destroyed }
+  /v1/instances/{id}/reboot:
+    post:
+      tags: [Instances]
+      summary: Force-reboot an instance
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "202": { description: Accepted }
+        "409": { description: Not running or command in flight }
+  /v1/instance-types:
+    get:
+      tags: [Instances]
+      summary: List instance types with live availability
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/InstanceType" } }
+  /v1/hosts:
+    get:
+      tags: [Hosts]
+      summary: List your hosts
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Host" } }
+    post:
+      tags: [Hosts]
+      summary: Enrol a host (self-serve)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                gpu_model: { type: string }
+      responses:
+        "201":
+          description: Created — enrollment token shown once
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { host_id: { type: string }, enrollment_token: { type: string } }
+        "403": { description: Host quota reached }
+        "409": { description: Duplicate name }
+  /v1/hosts/{id}:
+    get:
+      tags: [Hosts]
+      summary: Get one of your hosts
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { $ref: "#/components/schemas/Host" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [Hosts]
+      summary: Retire a host
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Retired }
+        "409": { description: Has active instances or is ONLINE }
+  /v1/hosts/{id}/earnings:
+    get:
+      tags: [Hosts]
+      summary: Weekly earnings for a host
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  host_id: { type: string }
+                  host_share_pct: { type: number }
+                  total_share_usd: { type: number }
+                  weeks: { type: array, items: { type: object } }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /v1/hosts/{id}/availability:
+    put:
+      tags: [Hosts]
+      summary: Set a host's weekly serving schedule (UTC)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: [object, "null"]
+              properties:
+                windows:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      dow: { type: integer, minimum: 0, maximum: 6 }
+                      start: { type: string, example: "20:00" }
+                      end: { type: string, example: "23:59" }
+      responses:
+        "200": { description: Updated }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Invalid" }
+  /v1/billing:
+    get:
+      tags: [Money]
+      summary: Your billing view
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  credit_balance_usd: { type: number }
+                  month_to_date_usd: { type: number }
+                  spend_cap_usd: { type: [number, "null"] }
+                  invoices: { type: array, items: { $ref: "#/components/schemas/Invoice" } }
+  /v1/billing/spend-cap:
+    put:
+      tags: [Money]
+      summary: Set or clear the monthly spend cap
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: { cap_usd: { type: [number, "null"] } }
+      responses:
+        "200": { description: Updated }
+        "422": { $ref: "#/components/responses/Invalid" }
+  /v1/payout-account:
+    put:
+      tags: [Money]
+      summary: Set your payout destination
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [method, details]
+              properties:
+                method: { type: string, enum: [razorpayx, wise, mor, manual] }
+                details: { type: object }
+      responses:
+        "200": { description: Updated }
+        "422": { $ref: "#/components/responses/Invalid" }
+  /v1/payouts:
+    get:
+      tags: [Money]
+      summary: Your payout records
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Payout" } }
