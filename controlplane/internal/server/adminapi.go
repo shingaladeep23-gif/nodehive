@@ -178,6 +178,65 @@ func (s *Server) handleAdminBilling(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// GET /v1/admin/roles — accounts with a support/admin role (Δ10).
+func (s *Server) handleAdminListRoles(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.st.Pool.Query(r.Context(),
+		`SELECT id::text, email::text, role FROM accounts WHERE role <> 'user' ORDER BY role, email`)
+	if err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	defer rows.Close()
+	out := []map[string]any{}
+	for rows.Next() {
+		var id, email, role string
+		if err := rows.Scan(&id, &email, &role); err != nil {
+			httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+			return
+		}
+		out = append(out, map[string]any{"account_id": id, "email": email, "role": role})
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// PUT /v1/admin/roles — set an account's role by email (admin only). Keeps the
+// is_admin bit in sync so every legacy check keeps working. An admin cannot
+// demote themselves (avoids locking the platform out of admin).
+func (s *Server) handleAdminSetRole(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r)
+	var req struct {
+		Email string `json:"email"`
+		Role  string `json:"role"`
+	}
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteErr(w, http.StatusUnprocessableEntity, httpx.CodeInvalidRequest, "email + role required")
+		return
+	}
+	switch req.Role {
+	case "user", "support", "admin":
+	default:
+		httpx.WriteErr(w, http.StatusUnprocessableEntity, httpx.CodeInvalidRequest, "role must be user|support|admin")
+		return
+	}
+	var targetID string
+	if err := s.st.Pool.QueryRow(r.Context(), `SELECT id::text FROM accounts WHERE email=$1`, req.Email).Scan(&targetID); err != nil {
+		httpx.WriteErr(w, http.StatusNotFound, httpx.CodeNotFound, "account not found")
+		return
+	}
+	if targetID == p.AccountID && req.Role != "admin" {
+		httpx.WriteErr(w, http.StatusForbidden, httpx.CodeForbidden, "you cannot remove your own admin role")
+		return
+	}
+	if _, err := s.st.Pool.Exec(r.Context(), `UPDATE accounts SET role=$2, is_admin=($2='admin'), updated_at=now() WHERE id=$1`,
+		targetID, req.Role); err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	_ = store.InsertEvent(r.Context(), s.st.Pool, "admin", p.AccountID, "account", targetID, "account.role_set",
+		map[string]any{"role": req.Role})
+	httpx.WriteJSON(w, http.StatusOK, map[string]string{"email": req.Email, "role": req.Role})
+}
+
 func orEmpty(b []byte) []byte {
 	if len(b) == 0 {
 		return []byte(`[]`)

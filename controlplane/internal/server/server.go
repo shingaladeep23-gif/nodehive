@@ -93,15 +93,20 @@ func New(cfg Config, st *store.Store, mail mailer.Mailer, sched Nudger) http.Han
 
 	// Shadow-billing comparison view (Phase 4.1): computed usage vs the manual
 	// weekly statements. Admin-only; nothing charges off this.
-	mux.HandleFunc("GET /v1/admin/billing", s.requireAdmin(s.handleAdminBilling))
+	// Read-only admin views: support tier may see them. Mutations stay admin.
+	mux.HandleFunc("GET /v1/admin/billing", s.requireSupport(s.handleAdminBilling))
 	mux.HandleFunc("POST /v1/admin/billing/run", s.requireAdmin(s.handleAdminBillingRun))
-	mux.HandleFunc("GET /v1/admin/payouts", s.requireAdmin(s.handleAdminPayouts))
+	mux.HandleFunc("GET /v1/admin/payouts", s.requireSupport(s.handleAdminPayouts))
 	mux.HandleFunc("POST /v1/admin/payouts/{id}/mark-paid", s.requireAdmin(s.handleAdminMarkPaid))
 
 	mux.HandleFunc("POST /v1/admin/hosts", s.requireAdmin(s.handleAdminCreateHost))
-	mux.HandleFunc("GET /v1/admin/hosts", s.requireAdmin(s.handleAdminListHosts))
+	mux.HandleFunc("GET /v1/admin/hosts", s.requireSupport(s.handleAdminListHosts))
 	mux.HandleFunc("PATCH /v1/admin/hosts/{id}", s.requireAdmin(s.handleAdminPatchHost))
 	mux.HandleFunc("POST /v1/admin/hosts/{id}/revoke-token", s.requireAdmin(s.handleAdminRevokeToken))
+
+	// Role management (Δ10): admin grants/revokes support+admin roles.
+	mux.HandleFunc("GET /v1/admin/roles", s.requireAdmin(s.handleAdminListRoles))
+	mux.HandleFunc("PUT /v1/admin/roles", s.requireAdmin(s.handleAdminSetRole))
 
 	// Dashboard pages (§2.8) — same origin (R-29), session-cookie-scoped.
 	mux.HandleFunc("GET /{$}", s.handlePageRoot)
@@ -151,9 +156,13 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 type principal struct {
 	AccountID     string
 	IsAdmin       bool
+	Role          string // user | support | admin (Δ10)
 	ViaAPIKey     bool
 	EmailVerified bool
 }
+
+// IsSupport reports read-only admin access (support tier or full admin).
+func (p principal) IsSupport() bool { return p.IsAdmin || p.Role == "support" }
 
 type ctxKey int
 
@@ -171,10 +180,10 @@ func (s *Server) resolvePrincipal(r *http.Request) (principal, bool) {
 		h := auth.HashToken(c.Value)
 		var p principal
 		var verified *time.Time
-		err := s.st.Pool.QueryRow(ctx, `SELECT a.id::text, a.is_admin, a.email_verified_at
+		err := s.st.Pool.QueryRow(ctx, `SELECT a.id::text, a.is_admin, a.role, a.email_verified_at
 			FROM sessions s JOIN accounts a ON a.id = s.account_id
 			WHERE s.token_hash=$1 AND s.expires_at > now() AND a.disabled_at IS NULL`, h).
-			Scan(&p.AccountID, &p.IsAdmin, &verified)
+			Scan(&p.AccountID, &p.IsAdmin, &p.Role, &verified)
 		if err == nil {
 			p.EmailVerified = verified != nil
 			// 30-day sliding expiry, refreshed on use.
@@ -188,10 +197,10 @@ func (s *Server) resolvePrincipal(r *http.Request) (principal, bool) {
 			h := auth.HashToken(tok)
 			var p principal
 			var verified *time.Time
-			err := s.st.Pool.QueryRow(ctx, `SELECT a.id::text, a.is_admin, a.email_verified_at
+			err := s.st.Pool.QueryRow(ctx, `SELECT a.id::text, a.is_admin, a.role, a.email_verified_at
 				FROM api_keys k JOIN accounts a ON a.id = k.account_id
 				WHERE k.token_hash=$1 AND k.revoked_at IS NULL AND a.disabled_at IS NULL`, h).
-				Scan(&p.AccountID, &p.IsAdmin, &verified)
+				Scan(&p.AccountID, &p.IsAdmin, &p.Role, &verified)
 			if err == nil {
 				p.EmailVerified = verified != nil
 				p.ViaAPIKey = true
@@ -218,6 +227,18 @@ func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return s.requireCustomer(func(w http.ResponseWriter, r *http.Request) {
 		if !principalFrom(r).IsAdmin {
 			httpx.WriteErr(w, http.StatusForbidden, httpx.CodeForbidden, "admin only")
+			return
+		}
+		next(w, r)
+	})
+}
+
+// requireSupport gates read-only admin surfaces to the support tier or above
+// (Δ10); mutations still use requireAdmin.
+func (s *Server) requireSupport(next http.HandlerFunc) http.HandlerFunc {
+	return s.requireCustomer(func(w http.ResponseWriter, r *http.Request) {
+		if !principalFrom(r).IsSupport() {
+			httpx.WriteErr(w, http.StatusForbidden, httpx.CodeForbidden, "admin or support only")
 			return
 		}
 		next(w, r)
