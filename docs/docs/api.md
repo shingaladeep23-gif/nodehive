@@ -289,6 +289,20 @@ no such host has capacity, the request fails honestly with `no_capacity`.
 `ssh_command` is set while RUNNING. `host_key_fingerprints` is the list to
 verify on first connect — see [SSH & fingerprints](ssh.md).
 
+<!-- endpoint: GET /v1/instances/{id}/sessions -->
+### `GET /v1/instances/{id}/sessions`
+
+Your connection history for this instance — when you connected, when you
+disconnected, and for how long. `200`:
+
+```json
+{"instance_id", "total_connected_seconds",
+ "sessions": [{"started_at", "ended_at", "duration_seconds", "active", "bytes_in", "bytes_out", "source"}]}
+```
+
+`active` is true while a session is open; `source` is a privacy-preserving hash
+of the connecting IP (never the raw address). `404` for instances you don't own.
+
 <!-- endpoint: DELETE /v1/instances/{id} -->
 ### `DELETE /v1/instances/{id}`
 

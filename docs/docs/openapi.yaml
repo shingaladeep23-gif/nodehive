@@ -356,6 +356,34 @@ paths:
       responses:
         "202": { description: Accepted }
         "409": { description: Already destroyed }
+  /v1/instances/{id}/sessions:
+    get:
+      tags: [Instances]
+      summary: Connection history (hours connected)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  instance_id: { type: string }
+                  total_connected_seconds: { type: integer }
+                  sessions:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        started_at: { type: string, format: date-time }
+                        ended_at: { type: [string, "null"], format: date-time }
+                        duration_seconds: { type: integer }
+                        active: { type: boolean }
+                        bytes_in: { type: integer }
+                        bytes_out: { type: integer }
+                        source: { type: string }
+        "404": { $ref: "#/components/responses/NotFound" }
   /v1/instances/{id}/reboot:
     post:
       tags: [Instances]

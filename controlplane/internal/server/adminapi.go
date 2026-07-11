@@ -178,6 +178,63 @@ func (s *Server) handleAdminBilling(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// POST /v1/admin/gateways — provision a gateway VPS (orchestrator). Returns a
+// one-time enrollment token the gateway uses at /gateway/register.
+func (s *Server) handleAdminCreateGateway(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name       string `json:"name"`
+		Region     string `json:"region"`
+		PublicHost string `json:"public_host"`
+	}
+	if err := httpx.DecodeJSON(r, &req); err != nil || req.Name == "" {
+		httpx.WriteErr(w, http.StatusUnprocessableEntity, httpx.CodeInvalidRequest, "name required")
+		return
+	}
+	id := auth.NewUUIDv7()
+	tok, tokHash := auth.MintToken(auth.PrefixEnroll)
+	if _, err := s.st.Pool.Exec(r.Context(), `INSERT INTO gateways
+		(id, name, region, public_host, enrollment_token_hash, enrollment_token_expires_at)
+		VALUES ($1,$2,$3,$4,$5, now() + interval '72 hours')`,
+		id, req.Name, req.Region, req.PublicHost, tokHash); err != nil {
+		if store.IsUniqueViolation(err, "") {
+			httpx.WriteErr(w, http.StatusConflict, httpx.CodeInvalidRequest, "gateway name in use")
+			return
+		}
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, map[string]string{"gateway_id": id, "enrollment_token": tok})
+}
+
+// GET /v1/admin/gateways — the gateway fleet + host counts (support+).
+func (s *Server) handleAdminListGateways(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.st.Pool.Query(r.Context(), `SELECT g.id::text, g.name, g.region, g.public_host,
+		g.last_seen_at, (SELECT count(*) FROM hosts h WHERE h.gateway_id=g.id),
+		(SELECT count(*) FROM connection_sessions cs WHERE cs.gateway_id=g.id AND cs.ended_at IS NULL)
+		FROM gateways g ORDER BY g.created_at`)
+	if err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	defer rows.Close()
+	out := []map[string]any{}
+	for rows.Next() {
+		var id, name string
+		var region, publicHost *string
+		var lastSeen *time.Time
+		var hosts, activeConns int
+		if err := rows.Scan(&id, &name, &region, &publicHost, &lastSeen, &hosts, &activeConns); err != nil {
+			httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+			return
+		}
+		out = append(out, map[string]any{
+			"id": id, "name": name, "region": region, "public_host": publicHost,
+			"last_seen_at": lastSeen, "hosts": hosts, "active_connections": activeConns,
+		})
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
 // GET /v1/admin/roles — accounts with a support/admin role (Δ10).
 func (s *Server) handleAdminListRoles(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.st.Pool.Query(r.Context(),

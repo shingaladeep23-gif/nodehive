@@ -86,6 +86,15 @@ func (s *Server) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Orchestrator (design/execution/orchestrator-engine.md): assign this host to
+	// a gateway shard + a stable WireGuard IP so the gateway can auto-peer it.
+	// Best-effort: a fleet with no gateway yet still enrols (serving waits on the
+	// gateway anyway). wg_ip from the 10.77.0.0/16 pool, unique.
+	if err := s.assignGatewayAndWGIP(ctx, tx, hostID); err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+
 	// Dynamic catalog (REN-6): stamp a SELF-SERVE host's class from the GPU it
 	// actually reports (authoritative over the provisional class, like
 	// disk_budget auto-correct, R-15). Curated/admin hosts (account_id NULL)

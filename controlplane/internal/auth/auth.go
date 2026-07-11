@@ -25,12 +25,13 @@ const (
 	MinPasswordLen = 10
 )
 
-// Token prefixes (§2.1; nh_device_ added by M4A-3 device authorization).
+// Token prefixes (§2.1; nh_device_ M4A-3; nh_gw_ orchestrator gateway).
 const (
-	PrefixAPIKey = "nh_live_"
-	PrefixEnroll = "nh_enroll_"
-	PrefixHost   = "nh_host_"
-	PrefixDevice = "nh_device_"
+	PrefixAPIKey  = "nh_live_"
+	PrefixEnroll  = "nh_enroll_"
+	PrefixHost    = "nh_host_"
+	PrefixDevice  = "nh_device_"
+	PrefixGateway = "nh_gw_"
 )
 
 var ErrWeakPassword = errors.New("weak_password")

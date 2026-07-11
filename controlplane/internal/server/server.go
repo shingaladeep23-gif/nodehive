@@ -75,6 +75,7 @@ func New(cfg Config, st *store.Store, mail mailer.Mailer, sched Nudger) http.Han
 	mux.HandleFunc("POST /v1/instances", s.requireCustomer(s.handleCreateInstance))
 	mux.HandleFunc("GET /v1/instances", s.requireCustomer(s.handleListInstances))
 	mux.HandleFunc("GET /v1/instances/{id}", s.requireCustomer(s.handleGetInstance))
+	mux.HandleFunc("GET /v1/instances/{id}/sessions", s.requireCustomer(s.handleInstanceSessions))
 	mux.HandleFunc("DELETE /v1/instances/{id}", s.requireCustomer(s.handleDeleteInstance))
 	mux.HandleFunc("POST /v1/instances/{id}/reboot", s.requireCustomer(s.handleRebootInstance))
 	mux.HandleFunc("GET /v1/instance-types", s.requireCustomer(s.handleInstanceTypes))
@@ -111,6 +112,10 @@ func New(cfg Config, st *store.Store, mail mailer.Mailer, sched Nudger) http.Han
 	mux.HandleFunc("GET /v1/admin/roles", s.requireAdmin(s.handleAdminListRoles))
 	mux.HandleFunc("PUT /v1/admin/roles", s.requireAdmin(s.handleAdminSetRole))
 
+	// Orchestrator: gateway provisioning (admin) + the gateway control plane.
+	mux.HandleFunc("POST /v1/admin/gateways", s.requireAdmin(s.handleAdminCreateGateway))
+	mux.HandleFunc("GET /v1/admin/gateways", s.requireSupport(s.handleAdminListGateways))
+
 	// Dashboard pages (§2.8) — same origin (R-29), session-cookie-scoped.
 	mux.HandleFunc("GET /{$}", s.handlePageRoot)
 	mux.HandleFunc("GET /signin", s.handlePageSignin)
@@ -132,12 +137,18 @@ func New(cfg Config, st *store.Store, mail mailer.Mailer, sched Nudger) http.Han
 	mux.HandleFunc("GET /agent/commands", s.requireAgent(s.handleAgentCommands))
 	mux.HandleFunc("POST /agent/commands/{id}/result", s.requireAgent(s.handleAgentResult))
 
+	// Gateway control plane (orchestrator; per-gateway bearer, outbound-only).
+	mux.HandleFunc("POST /gateway/register", s.handleGatewayRegister)
+	mux.HandleFunc("GET /gateway/peers", s.requireGateway(s.handleGatewayPeers))
+	mux.HandleFunc("POST /gateway/connections", s.requireGateway(s.handleGatewayConnections))
+
 	var h http.Handler = mux
 	h = s.limits.Middleware("/v1/auth/", h)
 	// Throttle the unauthenticated enrollment edge (WS-4): a real agent registers
 	// once, so a generous per-IP cap blocks enroll-token spraying without
 	// affecting authenticated /agent/heartbeat|commands (exact prefix).
 	h = httpx.NewRateLimiter(20, time.Minute).Middleware("/agent/register", h)
+	h = httpx.NewRateLimiter(20, time.Minute).Middleware("/gateway/register", h)
 	h = httpx.LogRequests(h)
 	h = httpx.Recover(h)
 	return h
