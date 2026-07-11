@@ -101,6 +101,10 @@ func (s *Server) handleCreateHost(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
 		return
 	}
+	// Host Agreement click-through (T&S): first self-serve host records
+	// acceptance (creating a host is the accept action, disclosed in the app).
+	_, _ = s.st.Pool.Exec(r.Context(),
+		`UPDATE accounts SET host_agreement_at=COALESCE(host_agreement_at, now()) WHERE id=$1`, p.AccountID)
 	_ = store.InsertEvent(r.Context(), s.st.Pool, "customer", p.AccountID, "host", id, "host.enrolling",
 		map[string]any{"self_serve": true, "advertised_gpu": req.GPUModel})
 	httpx.WriteJSON(w, http.StatusCreated, map[string]string{"host_id": id, "enrollment_token": tok})

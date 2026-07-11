@@ -51,6 +51,16 @@ cookie (30 days). `401 invalid_credential` on a bad pair.
 
 Deletes the session. `200 {"status": "ok"}`.
 
+<!-- endpoint: DELETE /v1/account -->
+### `DELETE /v1/account`
+
+Permanently erase your account (GDPR right-to-erasure). Body
+`{"confirm": "delete my account"}` (exact). Dashboard session only. Your
+instances are destroyed, your hosts retired, and all credentials and personal
+details removed. Billing records (invoices, payouts) are kept as required for
+financial/legal compliance, under an anonymized account. `200 {"status":
+"deleted"}`; the session ends immediately.
+
 ## Device authorization
 
 Signs a device (e.g. the NodeHive host app) into your account without your

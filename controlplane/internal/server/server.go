@@ -51,6 +51,9 @@ func New(cfg Config, st *store.Store, mail mailer.Mailer, sched Nudger) http.Han
 	mux.HandleFunc("POST /v1/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /v1/auth/logout", s.requireCustomer(s.handleLogout))
 
+	// Account erasure (GDPR right-to-erasure, Phase 4.6).
+	mux.HandleFunc("DELETE /v1/account", s.requireCustomer(s.handleDeleteAccount))
+
 	// API keys (create is session-only: blocks key->key escalation).
 	// Device authorization (M4A-3): start/token are unauthenticated (the app
 	// has no credentials yet) and ride the /v1/auth/* rate limiter; approve is
