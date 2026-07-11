@@ -39,6 +39,11 @@ type Config struct {
 	LogLevel        string      `yaml:"log_level"`
 	Images          []ImageSpec `yaml:"images"`
 	GPUs            []GPUSpec   `yaml:"gpus"`
+	// Auto-update (Δ7 / 5.5): both required to enable. UpdateManifestURL is the
+	// signed release manifest; UpdatePubKey is the base64 ed25519 release public
+	// key. Absent = no auto-update (default).
+	UpdateManifestURL string `yaml:"update_manifest_url"`
+	UpdatePubKey      string `yaml:"update_pubkey"`
 }
 
 func Load(path string) (Config, error) {

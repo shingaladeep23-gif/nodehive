@@ -6,8 +6,11 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/base64"
 	"errors"
 	"flag"
+	"fmt"
 	"log"
 	"os"
 	"os/signal"
@@ -30,14 +33,43 @@ import (
 	"nodehive/agent/internal/probe"
 	"nodehive/agent/internal/reconciler"
 	"nodehive/agent/internal/run"
+	"nodehive/agent/internal/selfupdate"
 	"nodehive/agent/internal/virtshim"
 	"nodehive/agent/internal/wgwatch"
 	"nodehive/agent/internal/wire"
 )
 
+// buildUpdater returns a configured self-updater, or nil when auto-update is not
+// configured (both a manifest URL and a valid release pubkey are required).
+func buildUpdater(cfg config.Config, version string) *selfupdate.Updater {
+	if cfg.UpdateManifestURL == "" || cfg.UpdatePubKey == "" {
+		return nil
+	}
+	pub, err := base64.StdEncoding.DecodeString(cfg.UpdatePubKey)
+	if err != nil || len(pub) != ed25519.PublicKeySize {
+		log.Printf("selfupdate: bad update_pubkey (want base64 ed25519) — auto-update disabled")
+		return nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		log.Printf("selfupdate: cannot resolve own path — auto-update disabled: %v", err)
+		return nil
+	}
+	return &selfupdate.Updater{
+		CurrentVersion: version, ManifestURL: cfg.UpdateManifestURL,
+		PubKey: ed25519.PublicKey(pub), BinPath: exe,
+	}
+}
+
 func platformMain() {
 	cfgPath := flag.String("config", "/etc/nodehive/agent.yaml", "agent config path")
+	showVer := flag.Bool("version", false, "print the agent version and exit")
 	flag.Parse()
+	if *showVer {
+		// Consumed by the self-updater's post-download check (selfupdate).
+		fmt.Println(agentVersion)
+		return
+	}
 
 	cfg, err := config.Load(*cfgPath)
 	if err != nil {
@@ -183,7 +215,8 @@ func platformMain() {
 	go beater.Run(ctx, interval)
 	go wg.Run60s(ctx)
 	go rec.Run(ctx, 5*time.Minute, exp.Get, func(d []wire.DriftEntry) { drift.Add(d...) })
-	go func() { // hourly: imagesync retries + journal GC (90-day, R-35)
+	updater := buildUpdater(cfg, agentVersion)
+	go func() { // hourly: imagesync retries + journal GC (90-day, R-35) + self-update
 		t := time.NewTicker(time.Hour)
 		defer t.Stop()
 		for {
@@ -196,6 +229,15 @@ func platformMain() {
 				}
 				if err := j.GC(90 * 24 * time.Hour); err != nil {
 					log.Printf("journal gc: %v", err)
+				}
+				if updater != nil {
+					if updated, err := updater.Check(ctx); err != nil {
+						log.Printf("selfupdate: %v", err)
+					} else if updated {
+						log.Printf("selfupdate: new agent binary staged — exiting for systemd restart")
+						stop() // cancel root ctx; systemd Restart=always relaunches the new binary
+						return
+					}
 				}
 			}
 		}
