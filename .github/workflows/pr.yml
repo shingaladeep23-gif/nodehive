@@ -22,6 +22,8 @@ jobs:
         run: go test ./controlplane/... ./mockhived/... ./agent/...
       - name: agent cross-compile (linux ship target)
         run: GOOS=linux GOARCH=amd64 go build ./agent/cmd/nodehived
+      - name: gatewayd cross-compile (linux gateway VPS target)
+        run: GOOS=linux GOARCH=amd64 go build ./gateway/cmd/gatewayd
       - name: "windows cross-compile (M4A: gpudetect live layer, hostcheck, hostapp)"
         run: GOOS=windows GOARCH=amd64 go build ./agent/... ./agent/cmd/nodehive-hostcheck ./agent/cmd/nodehive-hostapp
 

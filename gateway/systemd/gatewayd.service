@@ -1,0 +1,17 @@
+[Unit]
+Description=NodeHive gateway agent (gatewayd) — orchestrator data-plane reconciler
+After=network-online.target wg-quick@wg0.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+# Enrollment: NH_GW_ENROLL_TOKEN on first boot (from POST /v1/admin/gateways);
+# the steady nh_gw_ token is saved under /var/lib/nodehive-gw.
+Environment=NH_GW_ENROLL_TOKEN=
+ExecStart=/usr/local/bin/gatewayd -api-url https://api.nodehive.io -wg-iface wg0
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
