@@ -109,18 +109,25 @@ func reconcile(ctx context.Context, c *gwwire.Client, wgIface string, lastGen *s
 	log.Printf("gatewayd: applied generation %s (%d peers, %d dnat)", d.Generation, len(d.Peers), len(d.DNAT))
 }
 
+// sampleConns reads the kernel conntrack table — the source of truth for the
+// NAT'd flows a DNAT gateway forwards (ss only shows locally-terminated
+// sockets, which a forwarding gateway does not have).
 func sampleConns(ctx context.Context) []gwapply.Conn {
-	out, err := exec.CommandContext(ctx, "ss", "-Htn", "state", "established").Output()
+	out, err := exec.CommandContext(ctx, "conntrack", "-L", "-p", "tcp").CombinedOutput()
 	if err != nil {
-		log.Printf("gatewayd: ss: %v", err)
+		log.Printf("gatewayd: conntrack: %v", err)
 		return nil
 	}
-	return gwapply.ParseSS(string(out), portRangeStart, portRangeEnd)
+	return gwapply.ParseConntrack(string(out), portRangeStart, portRangeEnd)
 }
 
 func applyNft(ctx context.Context, ruleset string) error {
+	// Atomic replace: `add table` is idempotent (no error on first run), then
+	// flush empties it, then the ruleset re-declares the chains + rules — all in
+	// one `nft -f` transaction. A bare `flush` would error when the table does
+	// not exist yet (first apply).
 	cmd := exec.CommandContext(ctx, "nft", "-f", "-")
-	cmd.Stdin = strings.NewReader("flush table inet nodehive_gw\n" + ruleset)
+	cmd.Stdin = strings.NewReader("add table inet nodehive_gw\nflush table inet nodehive_gw\n" + ruleset)
 	return cmd.Run()
 }
 

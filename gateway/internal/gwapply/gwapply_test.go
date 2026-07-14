@@ -76,3 +76,23 @@ LISTEN 0 128 0.0.0.0:20000 0.0.0.0:*`
 		t.Fatalf("conn 1 wrong: %+v", conns[1])
 	}
 }
+
+func TestParseConntrack(t *testing.T) {
+	// Real `conntrack -L -p tcp` lines: original tuple carries the renter src +
+	// public dport; the reply tuple is the DNAT'd host side.
+	out := `tcp      6 431999 ESTABLISHED src=203.0.113.7 dst=172.20.0.3 sport=51000 dport=20000 src=10.77.0.2 dst=203.0.113.7 sport=20000 dport=51000 [ASSURED] mark=0 use=1
+tcp      6 60 TIME_WAIT src=203.0.113.9 dst=172.20.0.3 sport=40000 dport=20005 src=10.77.0.2 dst=203.0.113.9 sport=20005 dport=40000 mark=0 use=1
+tcp      6 431999 ESTABLISHED src=198.51.100.2 dst=172.20.0.3 sport=33000 dport=20005 src=10.77.0.3 dst=198.51.100.2 sport=20005 dport=33000 [ASSURED] mark=0 use=1
+tcp      6 431999 ESTABLISHED src=10.0.0.1 dst=172.20.0.3 sport=22 dport=22 src=172.20.0.3 dst=10.0.0.1 sport=22 dport=22 mark=0 use=1`
+	conns := ParseConntrack(out, 20000, 59999)
+	// 2 ESTABLISHED in-range (TIME_WAIT excluded, port 22 out of range).
+	if len(conns) != 2 {
+		t.Fatalf("want 2, got %d: %+v", len(conns), conns)
+	}
+	if conns[0].PublicPort != 20000 || conns[0].SrcIP != "203.0.113.7" {
+		t.Fatalf("conn0 wrong: %+v", conns[0])
+	}
+	if conns[1].PublicPort != 20005 || conns[1].SrcIP != "198.51.100.2" {
+		t.Fatalf("conn1 wrong: %+v", conns[1])
+	}
+}

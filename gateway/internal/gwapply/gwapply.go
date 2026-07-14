@@ -119,6 +119,51 @@ func DiffConnections(prev, cur []Conn) []ConnEvent {
 	return events
 }
 
+// ParseConntrack parses `conntrack -L -p tcp` into active renter connections.
+// A DNAT gateway FORWARDS connections (it is not their TCP endpoint), so the
+// kernel conntrack table — not `ss` — is the source of truth. Each ESTABLISHED
+// line's ORIGINAL tuple carries the renter source (first src=) and the public
+// port (first dport=). Only dports in the gateway's range are kept.
+func ParseConntrack(out string, rangeStart, rangeEnd int) []Conn {
+	var conns []Conn
+	for _, line := range strings.Split(out, "\n") {
+		if !strings.HasPrefix(line, "tcp") || !strings.Contains(line, "ESTABLISHED") {
+			continue
+		}
+		src := firstKV(line, "src=")
+		port := atoiSafe(firstKV(line, "dport="))
+		if src == "" || port < rangeStart || port > rangeEnd {
+			continue
+		}
+		conns = append(conns, Conn{PublicPort: port, SrcIP: src})
+	}
+	return conns
+}
+
+// firstKV returns the value of the first "key=" token in s (space-delimited).
+func firstKV(s, key string) string {
+	i := strings.Index(s, key)
+	if i < 0 {
+		return ""
+	}
+	rest := s[i+len(key):]
+	if j := strings.IndexByte(rest, ' '); j >= 0 {
+		return rest[:j]
+	}
+	return rest
+}
+
+func atoiSafe(s string) int {
+	n := 0
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return 0
+		}
+		n = n*10 + int(r-'0')
+	}
+	return n
+}
+
 // ParseSS parses `ss -Htn state established` output into active connections on
 // the gateway's public ports. Lines look like:
 //
