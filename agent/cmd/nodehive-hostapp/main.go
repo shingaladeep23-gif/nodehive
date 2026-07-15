@@ -23,11 +23,12 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
-	_ "embed"
+	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -41,8 +42,12 @@ import (
 	"nodehive/agent/internal/gpudetect"
 )
 
-//go:embed ui/index.html
-var indexHTML string
+// The UI is a prebuilt React bundle (web/apps/hostapp) committed under
+// ui/dist, so `go build` needs no Node toolchain. The shell carries a
+// __NH_TOKEN__ placeholder in a <meta> tag; assets are static.
+//
+//go:embed all:ui/dist
+var uiFS embed.FS
 
 func main() {
 	attachParentConsole() // Windows: route output to the launching console if any; no-op elsewhere.
@@ -147,21 +152,37 @@ func newRouter(token string, lc *lifecycle) http.Handler {
 	lc.done = make(chan struct{})
 	mux := http.NewServeMux()
 
+	dist, err := fs.Sub(uiFS, "ui/dist")
+	if err != nil {
+		panic(err)
+	}
+	indexHTML, err := fs.ReadFile(dist, "index.html")
+	if err != nil {
+		panic("ui/dist/index.html missing — run `npm run build` in web/ and copy dist")
+	}
+	assets := http.FileServerFS(dist)
+
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if !loopbackHost(r) {
 			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		// Bundle assets (JS/CSS/fonts) are static and carry no secrets; the
+		// per-session token rides only in the shell's <meta> tag.
+		if strings.HasPrefix(r.URL.Path, "/assets/") {
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("Cache-Control", "no-store")
+			assets.ServeHTTP(w, r)
 			return
 		}
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
 			return
 		}
-		nonce := randomHex(12)
-		page := strings.ReplaceAll(indexHTML, "__NH_TOKEN__", token)
-		page = strings.ReplaceAll(page, "__NH_NONCE__", nonce)
+		page := strings.ReplaceAll(string(indexHTML), "__NH_TOKEN__", token)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy",
-			"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'")
+			"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Cache-Control", "no-store")

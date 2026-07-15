@@ -1,15 +1,20 @@
-// Dashboard (§2.8) page tests: auth redirects, rendered content, R-27/R-28
-// display rules, admin-surface hiding, and the security headers (R-37).
+// Console SPA tests (§2.8 successor): the embedded bundle serves on every
+// non-API path with the security headers (R-37), /v1/me drives client-side
+// auth, and the must-say copy + display rules (R-25/R-27/R-28) are enforced
+// against the shipped bundle and the SPA source.
 package e2e
 
 import (
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
 
-// getPage fetches a dashboard page with the session jar, no redirect follow.
+// getPage fetches a console path with the session jar, no redirect follow.
 func (e *env) getPage(path string) (*http.Response, string) {
 	e.t.Helper()
 	cli := &http.Client{
@@ -28,147 +33,182 @@ func (e *env) getPage(path string) (*http.Response, string) {
 	return resp, string(b)
 }
 
-func TestDashboardAuthRedirects(t *testing.T) {
+// TestConsoleShellAndHeaders: every client-routed path serves the SPA shell
+// with the strict CSP; unknown API paths stay JSON-side 404s (no HTML to curl).
+func TestConsoleShellAndHeaders(t *testing.T) {
 	e := startEnv(t)
-	for _, path := range []string{"/", "/instances", "/instances/new", "/ssh-keys", "/api-keys"} {
-		resp, _ := e.getPage(path)
-		if resp.StatusCode != 303 || resp.Header.Get("Location") != "/signin" {
-			t.Fatalf("%s anonymous: want 303 -> /signin, got %d -> %q", path, resp.StatusCode, resp.Header.Get("Location"))
+	for _, path := range []string{"/", "/instances", "/instances/new", "/ssh-keys", "/api-keys", "/signin", "/billing", "/hosts", "/admin/hosts"} {
+		resp, body := e.getPage(path)
+		if resp.StatusCode != 200 {
+			t.Fatalf("%s: want 200 shell, got %d", path, resp.StatusCode)
+		}
+		if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'self'") ||
+			!strings.Contains(csp, "script-src 'self'") {
+			t.Fatalf("%s: missing/weak CSP: %q", path, csp)
+		}
+		if resp.Header.Get("X-Content-Type-Options") != "nosniff" {
+			t.Fatalf("%s: missing nosniff", path)
+		}
+		if !strings.Contains(body, `id="root"`) {
+			t.Fatalf("%s: not the SPA shell", path)
+		}
+		// R-37: the shell must not carry inline scripts the CSP would then need
+		// to allow.
+		if strings.Contains(body, "<script>") {
+			t.Fatalf("%s: inline script in shell", path)
 		}
 	}
-	// The admin surface is hidden, not advertised: anonymous gets the signin
-	// redirect; a logged-in non-admin gets 404 (tested below).
-	if resp, _ := e.getPage("/signin"); resp.StatusCode != 200 {
-		t.Fatalf("/signin: %d", resp.StatusCode)
+	// API prefixes never fall through to HTML.
+	for _, path := range []string{"/v1/definitely-not-a-route", "/agent/nope", "/gateway/nope"} {
+		resp, body := e.getPage(path)
+		if resp.StatusCode != 404 || strings.Contains(body, "<html") {
+			t.Fatalf("%s: want plain 404, got %d (html=%v)", path, resp.StatusCode, strings.Contains(body, "<html"))
+		}
+	}
+	// Hashed assets are served immutable.
+	_, shell := e.getPage("/")
+	m := regexp.MustCompile(`/assets/[^"]+\.js`).FindString(shell)
+	if m == "" {
+		t.Fatal("shell references no JS bundle")
+	}
+	resp, _ := e.getPage(m)
+	if resp.StatusCode != 200 || !strings.Contains(resp.Header.Get("Cache-Control"), "immutable") {
+		t.Fatalf("bundle %s: %d cache=%q", m, resp.StatusCode, resp.Header.Get("Cache-Control"))
 	}
 }
 
-func TestDashboardPagesRenderAndHeaders(t *testing.T) {
+// TestConsoleMe: /v1/me is the SPA's auth probe — quiet false for anonymous,
+// full principal for a session, email_verified flips with the token.
+func TestConsoleMe(t *testing.T) {
 	e := startEnv(t)
-	if s := e.do("POST", "/v1/auth/signup", map[string]string{"email": "dash@e2e.test", "password": "a-very-long-password"}, nil, ""); s != 201 {
+	var me struct {
+		Authenticated bool   `json:"authenticated"`
+		Email         string `json:"email"`
+		IsAdmin       bool   `json:"is_admin"`
+		EmailVerified bool   `json:"email_verified"`
+	}
+	if s := e.do("GET", "/v1/me", nil, &me, ""); s != 200 || me.Authenticated {
+		t.Fatalf("anonymous /v1/me: %d authenticated=%v", s, me.Authenticated)
+	}
+	if s := e.do("POST", "/v1/auth/signup", map[string]string{"email": "me@e2e.test", "password": "a-very-long-password"}, nil, ""); s != 201 {
 		t.Fatalf("signup: %d", s)
 	}
+	if s := e.do("GET", "/v1/me", nil, &me, ""); s != 200 || !me.Authenticated || me.Email != "me@e2e.test" || me.EmailVerified {
+		t.Fatalf("pre-verify /v1/me: %d %+v", s, me)
+	}
 	e.verifyLastEmail()
-
-	resp, body := e.getPage("/instances")
-	if resp.StatusCode != 200 {
-		t.Fatalf("/instances: %d", resp.StatusCode)
-	}
-	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'self'") {
-		t.Fatalf("missing/weak CSP: %q", csp)
-	}
-	if !strings.Contains(body, "Create instance") {
-		t.Fatal("instances page missing create link")
-	}
-	// R-27: age display, never "uptime"; R-25: never "automatically".
-	for _, banned := range []string{"uptime", "automatically"} {
-		if strings.Contains(strings.ToLower(body), banned) {
-			t.Fatalf("banned word %q on /instances", banned)
-		}
-	}
-
-	// Create form: disclosure checkbox is required (blocks submit) and the
-	// class card renders from the seeded instance_types row.
-	if s := e.do("POST", "/v1/ssh-keys", map[string]string{"name": "main", "public_key": validKey}, nil, ""); s != 201 {
-		t.Fatalf("add key: %d", s)
-	}
-	_, body = e.getPage("/instances/new")
-	if !strings.Contains(body, `name="_disclosure" required`) {
-		t.Fatal("disclosure checkbox must be required")
-	}
-	if !strings.Contains(body, "rtx4090.1x") {
-		t.Fatal("class card missing")
-	}
-	if !strings.Contains(body, "NOT backed up") {
-		t.Fatal("durability negation (must-say) missing")
-	}
-
-	// Keys pages render; API keys page never shows a token or prefix (R-27).
-	_, body = e.getPage("/ssh-keys")
-	if !strings.Contains(body, "main") {
-		t.Fatal("ssh key row missing")
-	}
-	var keyResp struct {
-		Token string `json:"token"`
-	}
-	if s := e.do("POST", "/v1/api-keys", map[string]string{"name": "ci"}, &keyResp, ""); s != 201 {
-		t.Fatalf("create api key: %d", s)
-	}
-	_, body = e.getPage("/api-keys")
-	if strings.Contains(body, keyResp.Token) || strings.Contains(body, "nh_live_") {
-		t.Fatal("api-keys page must never render tokens or prefixes (R-27)")
-	}
-
-	// Non-admin must not see the admin surface (404, not 403 — unadvertised).
-	if resp, _ := e.getPage("/admin/hosts"); resp.StatusCode != 404 {
-		t.Fatalf("/admin/hosts as customer: want 404, got %d", resp.StatusCode)
+	if s := e.do("GET", "/v1/me", nil, &me, ""); s != 200 || !me.EmailVerified || me.IsAdmin {
+		t.Fatalf("post-verify /v1/me: %d %+v", s, me)
 	}
 }
 
-// The full instance journey on the dashboard: create via API (as the JS form
-// does), watch the detail page through RUNNING, assert §2.8 display rules.
-func TestDashboardInstanceDetail(t *testing.T) {
+// TestConsoleBundleMustSays: the copy rules that used to be asserted on
+// server-rendered HTML now ship inside the JS bundle — assert they're there
+// (launch-gated must-says), and that tokens/prefixes never render (R-27 is a
+// runtime rule; here we keep the prefix out of UI copy entirely).
+func TestConsoleBundleMustSays(t *testing.T) {
+	e := startEnv(t)
+	_, shell := e.getPage("/")
+	js := regexp.MustCompile(`/assets/[^"]+\.js`).FindString(shell)
+	if js == "" {
+		t.Fatal("shell references no JS bundle")
+	}
+	_, bundle := e.getPage(js)
+	for _, want := range []string{
+		"NOT backed up",                     // durability must-say on the create form
+		"credited on your weekly statement", // interruption credit copy (R-25 wording)
+		"ServerAliveInterval",               // long-session tip (§3.3)
+		"Force reboot",                      // D5 ruling control
+		"sudo reboot",                       // in-guest hint precedes the button (§3.3)
+		"identity-verified",                 // host-visibility disclosure
+		"fingerprint",                       // R-28 fingerprint display
+		"valid 72 h",                        // admin onboarding token TTL copy
+		"50 Mbps",                           // host qualification line
+	} {
+		if !strings.Contains(bundle, want) {
+			t.Fatalf("bundle missing must-say %q", want)
+		}
+	}
+	if strings.Contains(bundle, "nh_live_") {
+		t.Fatal("bundle must never mention the API-key prefix (R-27)")
+	}
+}
+
+// TestConsoleSourceBannedWords: R-27 (never "uptime") and R-25 (never
+// "automatically") on our own copy — scanned at the SPA source so vendored
+// library strings can't false-positive.
+func TestConsoleSourceBannedWords(t *testing.T) {
+	root := filepath.Join("..", "..", "web", "apps", "dashboard", "src")
+	if _, err := os.Stat(root); err != nil {
+		t.Skipf("SPA source not present: %v", err)
+	}
+	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".tsx") && !strings.HasSuffix(path, ".ts") {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for i, line := range strings.Split(string(b), "\n") {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "*") || strings.HasPrefix(trimmed, "/*") {
+				continue // code comments may cite the rules by name
+			}
+			lower := strings.ToLower(line)
+			for _, banned := range []string{"uptime", "automatically"} {
+				if strings.Contains(lower, banned) {
+					t.Errorf("%s:%d: banned word %q: %s", path, i+1, banned, trimmed)
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The instance journey the console rides on: /v1 detail carries everything the
+// detail page renders (ssh_command, fingerprints per R-28, host_reachable for
+// the UNREACHABLE badge).
+func TestConsoleInstanceDetailPayload(t *testing.T) {
 	r := bringUp(t)
 	e := r.e
 	r.setOnline()
 	id := r.launch("dash-vm", false)
 
-	resp, body := e.getPage("/instances/" + id)
-	if resp.StatusCode != 200 {
-		t.Fatalf("detail: %d", resp.StatusCode)
+	var det struct {
+		State         string   `json:"state"`
+		SSHCommand    *string  `json:"ssh_command"`
+		Fingerprints  []string `json:"host_key_fingerprints"`
+		HostReachable bool     `json:"host_reachable"`
 	}
-	for _, want := range []string{
-		"RUNNING",
-		"ssh ubuntu@gw.nodehive.io -p", // ssh_command
-		"ServerAliveInterval",          // long-session tip
-		"Force reboot",
-		"sudo reboot",        // in-guest hint precedes the button (§3.3)
-		"data-confirm-input", // typed-confirm delete
-	} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("detail page missing %q", want)
-		}
+	if s := e.do("GET", "/v1/instances/"+id, nil, &det, ""); s != 200 {
+		t.Fatalf("detail: %d", s)
 	}
-	// Fingerprints block (R-28, launch-blocking).
-	if !strings.Contains(body, "fingerprint") && !strings.Contains(body, "Fingerprint") {
-		t.Fatal("fingerprint block missing (R-28)")
+	if det.State != "RUNNING" {
+		t.Fatalf("state: %s", det.State)
 	}
-	// RUNNING pages poll at 60 s.
-	if !strings.Contains(body, `data-poll="60"`) {
-		t.Fatal("RUNNING detail must poll at 60s")
+	if det.SSHCommand == nil || !strings.Contains(*det.SSHCommand, "ssh ubuntu@gw.nodehive.io -p") {
+		t.Fatalf("ssh_command: %v", det.SSHCommand)
 	}
-
-	// UNREACHABLE display rule: stale heartbeat + handshake flips the badge and
-	// shows the weekly-statement credit copy (R-25 — no "automatically").
+	if len(det.Fingerprints) == 0 {
+		t.Fatal("fingerprints missing (R-28)")
+	}
+	if !det.HostReachable {
+		t.Fatal("fresh host must be reachable")
+	}
+	// Stale heartbeat + handshake flips host_reachable — the SPA's badge input.
 	e.sql(`UPDATE hosts SET last_heartbeat_at = now() - interval '10 minutes', wg_handshake_age_s = 900`)
-	_, body = e.getPage("/instances/" + id)
-	if !strings.Contains(body, "UNREACHABLE") {
-		t.Fatal("UNREACHABLE badge missing")
-	}
-	if !strings.Contains(body, "credited on your weekly statement") {
-		t.Fatal("credit copy missing")
-	}
-	if strings.Contains(strings.ToLower(body), "automatically") {
-		t.Fatal("banned word 'automatically' (R-25)")
+	if s := e.do("GET", "/v1/instances/"+id, nil, &det, ""); s != 200 || det.HostReachable {
+		t.Fatalf("want host_reachable=false after stale heartbeat, got %+v", det)
 	}
 }
 
-func TestDashboardAdminHosts(t *testing.T) {
-	e, hostID, _ := adminWithHost(t)
-	_ = hostID
-	resp, body := e.getPage("/admin/hosts")
-	if resp.StatusCode != 200 {
-		t.Fatalf("/admin/hosts as admin: %d", resp.StatusCode)
-	}
-	for _, want := range []string{"host-1", "ENROLLING", "Onboard a host", "valid 72 h", "50 Mbps+"} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("admin hosts page missing %q", want)
-		}
-	}
-}
-
-// The verification email link lands on the HTML page and flips the account.
-func TestDashboardVerifyEmailPage(t *testing.T) {
+// The verification email link lands on the SPA route; the token is consumed
+// via /v1 (single-use), and the SSH-key gate opens.
+func TestConsoleVerifyEmailFlow(t *testing.T) {
 	e := startEnv(t)
 	if s := e.do("POST", "/v1/auth/signup", map[string]string{"email": "verify@e2e.test", "password": "a-very-long-password"}, nil, ""); s != 201 {
 		t.Fatalf("signup: %d", s)
@@ -176,19 +216,22 @@ func TestDashboardVerifyEmailPage(t *testing.T) {
 	link := e.mail.LastLink()
 	i := strings.Index(link, "/verify-email")
 	if i < 0 {
-		t.Fatalf("verification link must target the dashboard page, got %q", link)
+		t.Fatalf("verification link must target the console route, got %q", link)
 	}
-	resp, body := e.getPage(link[i:])
-	if resp.StatusCode != 200 || !strings.Contains(body, "verified") {
-		t.Fatalf("verify page: %d", resp.StatusCode)
+	// The SPA route serves the shell…
+	if resp, _ := e.getPage(link[i:]); resp.StatusCode != 200 {
+		t.Fatalf("verify shell: %d", resp.StatusCode)
 	}
-	// Token is single-use: the SSH-key gate must now be open.
+	// …and consumes the token through the API, exactly as the page's JS does.
+	token := link[strings.Index(link, "token=")+len("token="):]
+	if s := e.do("GET", "/v1/auth/verify-email?token="+token, nil, nil, ""); s != 200 {
+		t.Fatalf("verify token: %d", s)
+	}
 	if s := e.do("POST", "/v1/ssh-keys", map[string]string{"name": "k", "public_key": validKey}, nil, ""); s != 201 {
 		t.Fatalf("post-verify key add: %d", s)
 	}
-	// Reusing the link renders the invalid-token page, not a verified one.
-	_, body = e.getPage(link[i:])
-	if !strings.Contains(body, "invalid or has expired") {
-		t.Fatal("reused token must render the failure page")
+	// Single-use: reuse fails.
+	if s := e.do("GET", "/v1/auth/verify-email?token="+token, nil, nil, ""); s == 200 {
+		t.Fatal("reused token must fail")
 	}
 }

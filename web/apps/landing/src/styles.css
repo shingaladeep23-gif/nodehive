@@ -1,0 +1,115 @@
+@import "tailwindcss";
+@import "@nodehive/ui/theme.css";
+@source "../../../packages/ui/src";
+
+@layer components {
+  .nav-link {
+    @apply rounded-md px-3 py-1.5 text-sm text-muted transition-colors duration-150 hover:bg-panel-2 hover:text-fg;
+  }
+
+  .btn-primary {
+    @apply nh-gradient-bg inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg px-5 py-2.5 text-[15px] font-medium text-white transition-all duration-150 hover:brightness-110;
+  }
+
+  .btn-secondary {
+    @apply inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-line bg-panel-2 px-5 py-2.5 text-[15px] text-fg transition-colors duration-150 hover:border-line-strong;
+  }
+
+  .feature-card {
+    @apply rounded-xl border border-line bg-panel p-6 transition-colors duration-200 hover:border-line-strong;
+  }
+
+  .feature-card h3 {
+    @apply mb-2 font-mono text-[15px] font-semibold text-fg;
+  }
+
+  .feature-card p {
+    @apply text-sm leading-relaxed text-muted;
+  }
+
+  .section-label {
+    @apply mb-3 block font-mono text-xs font-medium uppercase tracking-[0.2em] text-accent;
+  }
+
+  .section-title {
+    @apply text-2xl font-semibold tracking-tight text-fg;
+  }
+
+  /* Terminal window (hero + inline examples) */
+  .terminal {
+    @apply overflow-hidden rounded-xl border border-line bg-[#0d0d14] text-left shadow-2xl;
+  }
+
+  .terminal-bar {
+    @apply flex items-center gap-1.5 border-b border-line px-4 py-2.5;
+  }
+
+  .terminal-dot {
+    @apply size-2.5 rounded-full bg-line-strong;
+  }
+
+  .terminal pre {
+    @apply overflow-x-auto whitespace-pre px-5 py-4 font-mono text-[13px] leading-relaxed text-fg;
+  }
+
+  /* Locked trust box — visually loud on purpose */
+  .trust-box {
+    @apply rounded-xl border border-warn/40 bg-warn-dim/60 px-6 py-5 text-[15px] leading-relaxed text-amber-100/90;
+  }
+
+  .trust-box strong {
+    @apply font-mono text-amber-300;
+  }
+
+  /* FAQ + prose sections */
+  .faq-item {
+    @apply border-b border-line py-6 last:border-b-0;
+  }
+
+  .faq-item h3 {
+    @apply mb-2 text-[15px] font-semibold text-fg;
+  }
+
+  .faq-item p {
+    @apply text-sm leading-relaxed text-muted;
+  }
+
+  .prose-muted a,
+  .faq-item a {
+    @apply text-accent underline decoration-accent/40 underline-offset-2 transition-colors hover:decoration-accent;
+  }
+
+  .prose-muted code,
+  .faq-item code,
+  .feature-card code {
+    @apply rounded bg-panel-2 px-1.5 py-0.5 font-mono text-[0.85em] text-fg;
+  }
+}
+
+@layer utilities {
+  /* Scroll reveal — killed by prefers-reduced-motion via theme.css */
+  [data-reveal] {
+    opacity: 0;
+    transform: translateY(12px);
+    transition: opacity 0.35s var(--ease-swift), transform 0.35s var(--ease-swift);
+  }
+
+  [data-reveal].revealed {
+    opacity: 1;
+    transform: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-reveal] {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  /* Hero radial glow behind the terminal */
+  .hero-glow {
+    background:
+      radial-gradient(600px 300px at 50% 20%, color-mix(in srgb, #4f8cff 14%, transparent), transparent 70%),
+      radial-gradient(500px 260px at 60% 10%, color-mix(in srgb, #7b5cff 10%, transparent), transparent 70%);
+  }
+}

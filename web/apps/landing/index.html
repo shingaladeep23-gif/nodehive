@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NodeHive — Raw GPU boxes. SSH in minutes.</title>
+<meta name="description" content="Whole NVIDIA GPUs on vetted independent Linux hosts. An Ubuntu 24.04 VM with a GPU in it — ssh in and run nvidia-smi.">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<script type="module" src="/src/main.ts"></script>
+</head>
+<body>
+
+<header class="sticky top-0 z-40 border-b border-line/60 bg-bg/80 backdrop-blur-md">
+  <nav class="mx-auto flex h-14 max-w-6xl items-center justify-between px-6" aria-label="Main">
+    <a href="/" class="flex items-center gap-2.5" aria-label="NodeHive home">
+      <svg viewBox="0 0 32 32" class="size-7" aria-hidden="true"><defs><linearGradient id="lg1" x1="4" y1="2" x2="28" y2="30" gradientUnits="userSpaceOnUse"><stop stop-color="#4f8cff"/><stop offset="1" stop-color="#7b5cff"/></linearGradient></defs><polygon points="16,2 28,9 28,23 16,30 4,23 4,9" fill="url(#lg1)"/><polygon points="16,8 22,11.5 22,20.5 16,24 10,20.5 10,11.5" fill="#0a0a0f" opacity="0.85"/><polygon points="16,12 18.5,13.5 18.5,18.5 16,20 13.5,18.5 13.5,13.5" fill="#fff" opacity="0.9"/></svg>
+      <span class="font-mono text-[15px] font-semibold tracking-tight">Node<span class="nh-gradient-text">Hive</span></span>
+    </a>
+    <div class="flex items-center gap-1">
+      <a class="nav-link max-sm:hidden" href="/pricing/">Pricing</a>
+      <a class="nav-link max-sm:hidden" href="https://docs.nodehive.io/">Docs</a>
+      <a class="nav-link max-sm:hidden" href="/hosts/">Hosts</a>
+      <a class="btn-secondary ml-2 !px-4 !py-1.5 !text-sm" href="https://api.nodehive.io/signin">Sign in</a>
+    </div>
+  </nav>
+</header>
+
+<main>
+
+<!-- ============ HERO ============ -->
+<section class="hero-glow nh-grid-bg nh-grid-fade relative overflow-hidden">
+  <div class="mx-auto max-w-4xl px-6 pb-20 pt-24 text-center">
+    <p class="mb-5 inline-flex items-center gap-2 rounded-full border border-line bg-panel/70 px-4 py-1.5 font-mono text-xs text-muted">
+      <span class="size-1.5 animate-pulse rounded-full bg-ok" aria-hidden="true"></span>
+      whole GPUs · vetted hosts · no fine print games
+    </p>
+    <h1 class="text-balance text-4xl font-semibold tracking-tight sm:text-6xl">
+      Raw GPU boxes.<br><span class="nh-gradient-text">SSH in minutes.</span>
+    </h1>
+    <p class="prose-muted mx-auto mt-6 max-w-2xl text-pretty text-[17px] leading-relaxed text-muted">Whole NVIDIA GPUs on vetted independent Linux hosts. No notebooks, no lock-in, no fine print hidden in the fine print. Just an Ubuntu 24.04 VM with a GPU in it — <code>ssh</code> in and run <code>nvidia-smi</code>.</p>
+
+    <div class="terminal relative mx-auto mt-10 max-w-2xl">
+      <div class="terminal-bar">
+        <span class="terminal-dot"></span><span class="terminal-dot"></span><span class="terminal-dot"></span>
+        <span class="ml-2 font-mono text-[11px] text-faint">you@laptop — ssh</span>
+        <button type="button" data-copy="#hero-cmd" class="ml-auto cursor-pointer rounded border border-line px-2 py-0.5 font-mono text-[11px] text-muted transition-colors hover:text-fg">copy</button>
+      </div>
+      <pre><span id="hero-cmd">$ ssh ubuntu@gw.nodehive.io -p 20014</span>
+ubuntu@nh-3f2a91c4:~$ nvidia-smi
+| NVIDIA GeForce RTX 4090 | 24576MiB |</pre>
+    </div>
+
+    <div class="mt-10 flex flex-col items-center justify-center gap-4 sm:flex-row">
+      <a class="btn-primary nh-glow !px-7 !py-3 !text-base" href="https://api.nodehive.io/signup">Get a GPU →</a>
+      <a class="btn-secondary" href="/pricing/">$0.60 / hour · one shape</a>
+    </div>
+    <p class="mt-6 text-sm"><a class="text-muted underline decoration-line underline-offset-4 transition-colors hover:text-fg" href="#trust">Read the honest fine print ↓</a></p>
+  </div>
+</section>
+
+<!-- ============ FEATURES ============ -->
+<section class="mx-auto max-w-6xl px-6 py-20">
+  <div class="grid gap-5 md:grid-cols-3">
+    <div class="feature-card" data-reveal>
+      <div class="mb-4 flex size-10 items-center justify-center rounded-lg border border-line bg-panel-2 text-accent">
+        <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/></svg>
+      </div>
+      <h3>The whole GPU. Actually.</h3>
+      <p>One VM per GPU, full VFIO passthrough. No timeslicing, no MIG slices, no noisy neighbors on your card. What <code>nvidia-smi</code> shows is what you have.</p>
+    </div>
+    <div class="feature-card" data-reveal>
+      <div class="mb-4 flex size-10 items-center justify-center rounded-lg border border-line bg-panel-2 text-accent">
+        <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>
+      </div>
+      <h3>A real Linux box, ready in minutes.</h3>
+      <p>Ubuntu 24.04 with the NVIDIA driver pre-baked. Passwordless <code>sudo</code>, <code>apt</code> and <code>pip</code> work like any EC2 box. Your SSH key is injected at first boot; password login doesn't exist.</p>
+    </div>
+    <div class="feature-card" data-reveal>
+      <div class="mb-4 flex size-10 items-center justify-center rounded-lg border border-line bg-panel-2 text-accent">
+        <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>
+      </div>
+      <h3>Honest by design.</h3>
+      <!-- copy-ok:datacenter-negation -->
+      <p>Your instance runs on a curated, identity-verified person's machine — not a datacenter. We print exactly what that means (host visibility, interruptions, no backups) before you click Create, not after something breaks.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ HOW IT WORKS ============ -->
+<section class="border-y border-line/60 bg-panel/40">
+  <div class="mx-auto max-w-6xl px-6 py-20">
+    <span class="section-label">// how it works</span>
+    <h2 class="section-title">Three steps, no card required</h2>
+    <ol class="mt-10 grid gap-5 md:grid-cols-3">
+      <li class="feature-card relative" data-reveal>
+        <span class="absolute right-5 top-4 font-mono text-4xl font-semibold text-line" aria-hidden="true">01</span>
+        <h3>Add your SSH key.</h3>
+        <p>Sign up with an email, paste your public key (<code>ssh-keygen -t ed25519</code> if you don't have one). No card required.</p>
+      </li>
+      <li class="feature-card relative" data-reveal>
+        <span class="absolute right-5 top-4 font-mono text-4xl font-semibold text-line" aria-hidden="true">02</span>
+        <h3>Create an instance.</h3>
+        <p>One shape, one price, live availability shown. You'll check a box confirming you've read the host-visibility disclosure — we mean it.</p>
+      </li>
+      <li class="feature-card relative" data-reveal>
+        <span class="absolute right-5 top-4 font-mono text-4xl font-semibold text-line" aria-hidden="true">03</span>
+        <h3>SSH in.</h3>
+        <p>Usually under 5 minutes. Copy the command from your dashboard, verify the host-key fingerprint we show you, and run <code>nvidia-smi</code>.</p>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<!-- ============ PRICING ============ -->
+<section class="mx-auto max-w-6xl px-6 py-20">
+  <span class="section-label">// pricing</span>
+  <h2 class="section-title">One shape. One price.</h2>
+  <div class="mt-10 grid items-stretch gap-6 lg:grid-cols-[1.2fr_1fr]">
+    <div class="relative overflow-hidden rounded-xl border border-accent/40 bg-panel p-8" data-reveal>
+      <div class="nh-gradient-bg absolute inset-x-0 top-0 h-0.5" aria-hidden="true"></div>
+      <h3 class="font-mono text-xl font-semibold">RTX 4090 · 24 GB VRAM</h3>
+      <p class="prose-muted mt-2 text-sm text-muted">28 vCPU / 48 GB RAM / 500 GB NVMe disk<br><span class="text-faint">instance type <code>rtx4090.1x</code></span></p>
+      <!-- gated: B1 -->
+      <p class="mt-6"><span class="font-mono text-4xl font-semibold tracking-tight">$0.60<span class="text-lg text-muted"> / hour</span></span><br><span class="text-sm text-muted">billed for hours your instance is reachable. Unreachable hours are credited on your weekly statement.</span></p>
+      <p class="mt-4 text-sm text-muted">No card at signup. Weekly invoice by email. New accounts start with a 1-instance limit — email us to raise it.</p>
+      <p class="prose-muted mt-6 flex flex-wrap items-center gap-3 text-sm text-muted"><a class="btn-primary !no-underline" href="https://api.nodehive.io/signup">Create instance</a> Sold out? <a href="mailto:hello@nodehive.io">hello@nodehive.io</a> for the waitlist.</p>
+    </div>
+    <div class="flex flex-col justify-between gap-5" data-reveal>
+      <div class="feature-card">
+        <h3>What the meter does</h3>
+        <p>Runs from create to delete, only for reachable hours. Reboot doesn't stop it — the GPU stays yours. Delete to stop paying.</p>
+      </div>
+      <div class="feature-card">
+        <h3>What you won't find</h3>
+        <p>No egress fees. No reserved minimums. No "contact sales." No stopped-but-billing state pretending to be a feature.</p>
+      </div>
+      <p class="prose-muted px-1 text-sm text-muted"><a href="/pricing/">Full pricing and interruption semantics →</a></p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ TRUST BOX ============ -->
+<section class="mx-auto max-w-4xl px-6 pb-20" id="trust">
+  <div class="trust-box" data-reveal>
+    <!-- source: trust-box design/deliverables/security.md -->
+    <!-- copy-ok:locked-trust-box -->
+    <p><strong>Honest by design.</strong> Your instance runs on a real person's machine — curated, identity-verified, and known to us, but not a datacenter. A skilled host could inspect a running VM, so don't put data on it that you couldn't tolerate exposed. Disks aren't encrypted at rest and aren't forensically wiped on delete. GPU memory may carry residue between renters. Your traffic exits through the host's own internet connection. We log connection metadata at our gateway for 30 days for abuse handling — never your session contents, which are encrypted end-to-end between you and your VM. If a vendor tells you their distributed cloud is as private as AWS, they're lying. We won't.</p>
+    <!-- /source -->
+  </div>
+</section>
+
+<!-- ============ FAQ ============ -->
+<section class="border-t border-line/60 bg-panel/40">
+  <div class="mx-auto max-w-3xl px-6 py-20">
+    <span class="section-label">// faq</span>
+    <h2 class="section-title">Questions people actually ask</h2>
+    <div class="mt-8">
+
+      <div class="faq-item">
+        <h3>1. Can the person who owns the host machine see my data?</h3>
+        <p>A skilled host operator could inspect a running VM — memory and disk. We don't pretend otherwise: there is no technical confidentiality from the host in V1. What protects you is procedure, not magic: every host is invited, identity-verified, under a signed agreement, and personally known to us. Do not run data you cannot tolerate exposed.</p>
+      </div>
+
+      <div class="faq-item">
+        <h3>2. What happens when a host goes offline?</h3>
+        <!-- copy-ok:durability-negation -->
+        <p>Your instance becomes unreachable and your dashboard says so. You are not billed for unreachable hours. Hosts commit to 24 hours' notice for planned maintenance; unplanned interruptions (power, ISP, hardware) can and will occasionally happen. Interrupted hours are credited on your weekly statement — lost work is not recoverable. If the host's hardware dies, your disk is permanently gone.</p>
+      </div>
+
+      <div class="faq-item">
+        <h3>3. Are there backups? What happens when I delete an instance?</h3>
+        <!-- copy-ok:durability-negation -->
+        <p>No backups, no snapshots, no undo — by design, and we say so before you create. Your disk is a single file on one consumer NVMe drive. Deleting an instance destroys it immediately; "destroyed" means unlinked from the host's filesystem, not forensically shredded. Treat every instance as ephemeral: code in git, artifacts in storage you control. Full details: <a href="https://docs.nodehive.io/durability/">durability</a>.</p>
+      </div>
+
+      <div class="faq-item">
+        <h3>4. What exactly do I get?</h3>
+        <p>A KVM virtual machine running Ubuntu 24.04 with the NVIDIA driver pre-installed, a whole physical GPU passed through (no sharing), passwordless <code>sudo</code>, and outbound internet. It behaves like a barebones EC2 GPU box. No control panel inside the VM, no pre-installed frameworks — <code>pip install</code> what you need.</p>
+      </div>
+
+      <div class="faq-item">
+        <h3>5. How do I connect, and how do I know nobody's intercepting my SSH session?</h3>
+        <p><code>ssh ubuntu@gw.nodehive.io -p &lt;your port&gt;</code>. Traffic passes through our gateway, but SSH is encrypted end-to-end between you and your VM — the gateway can't read it. Your dashboard shows your instance's host-key fingerprint; verify it on first connect. That's your protection against interception, and it's why we show it.</p>
+      </div>
+
+      <div class="faq-item">
+        <h3>6. Can I stop or pause my instance to save money?</h3>
+        <p>No. One VM owns one whole GPU, so a stopped instance would still block the GPU and cost the same — we'd rather not fake a feature. You can <code>sudo reboot</code> inside the VM, and there's a Force-reboot button for a hung VM (hard reset — like pulling the power). To stop paying, delete the instance — which destroys its disk.</p>
+      </div>
+
+      <div class="faq-item">
+        <h3>7. How does billing work?</h3>
+        <!-- gated: B1 -->
+        <p>$0.60/hour while your instance exists and is reachable. No card at signup. We email you a weekly statement with a payment link. Unreachable hours are credited on your weekly statement. New accounts can run 1 instance; email <a href="mailto:hello@nodehive.io">hello@nodehive.io</a> and we'll raise it after a quick chat.</p>
+      </div>
+
+      <div class="faq-item">
+        <h3>8. Why does my VM's public IP look like a home connection? What do you log?</h3>
+        <p>Because it is one — traffic exits through the host's residential or small-business connection; expect consumer-grade IP reputation and geolocation. Outbound port 25 is blocked. Our gateway logs connection metadata (source IP, ports, timestamps, byte counts) for abuse attribution — kept 30 days, then deleted; session contents are never visible to us. Acceptable use: no unlawful content, no attacking anyone, no resale of access. Violations end the instance and the account.</p>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- ============ FINAL CTA ============ -->
+<section class="nh-grid-bg relative border-t border-line/60">
+  <div class="mx-auto max-w-3xl px-6 py-20 text-center">
+    <h2 class="text-3xl font-semibold tracking-tight">A whole 4090, <span class="nh-gradient-text">five minutes from now.</span></h2>
+    <p class="mt-3 text-muted">No card at signup. Delete anytime. You read the fine print above — that's all of it.</p>
+    <a class="btn-primary nh-glow mt-8 !px-7 !py-3 !text-base" href="https://api.nodehive.io/signup">Get a GPU →</a>
+  </div>
+</section>
+
+</main>
+
+<footer class="border-t border-line/60">
+  <div class="prose-muted mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-8 text-sm text-muted">
+    <span class="flex items-center gap-2 font-mono"><svg viewBox="0 0 32 32" class="size-5" aria-hidden="true"><polygon points="16,2 28,9 28,23 16,30 4,23 4,9" fill="#26263a"/><polygon points="16,8 22,11.5 22,20.5 16,24 10,20.5 10,11.5" fill="#8b8b9e"/></svg> NodeHive</span>
+    <p><a href="/">nodehive.io</a> · <a href="https://docs.nodehive.io/">docs</a> · <a href="/terms/">terms</a> · <a href="/hosts/">hosts</a> · <a href="mailto:hello@nodehive.io">hello@nodehive.io</a></p>
+  </div>
+</footer>
+
+</body>
+</html>

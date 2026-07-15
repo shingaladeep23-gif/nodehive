@@ -5,7 +5,6 @@ package server
 
 import (
 	"context"
-	"io/fs"
 	"net/http"
 	"time"
 
@@ -116,20 +115,10 @@ func New(cfg Config, st *store.Store, mail mailer.Mailer, sched Nudger) http.Han
 	mux.HandleFunc("POST /v1/admin/gateways", s.requireAdmin(s.handleAdminCreateGateway))
 	mux.HandleFunc("GET /v1/admin/gateways", s.requireSupport(s.handleAdminListGateways))
 
-	// Dashboard pages (§2.8) — same origin (R-29), session-cookie-scoped.
-	mux.HandleFunc("GET /{$}", s.handlePageRoot)
-	mux.HandleFunc("GET /signin", s.handlePageSignin)
-	mux.HandleFunc("GET /signup", s.handlePageSignup)
-	mux.HandleFunc("GET /verify-email", s.handlePageVerifyEmail)
-	mux.HandleFunc("GET /instances", s.requirePageCustomer(s.handlePageInstances))
-	mux.HandleFunc("GET /instances/new", s.requirePageCustomer(s.handlePageInstanceNew))
-	mux.HandleFunc("GET /instances/{id}", s.requirePageCustomer(s.handlePageInstanceDetail))
-	mux.HandleFunc("GET /ssh-keys", s.requirePageCustomer(s.handlePageSSHKeys))
-	mux.HandleFunc("GET /api-keys", s.requirePageCustomer(s.handlePageAPIKeys))
-	mux.HandleFunc("GET /activate", s.requirePageCustomer(s.handlePageActivate))
-	mux.HandleFunc("GET /admin/hosts", s.requirePageAdmin(s.handlePageAdminHosts))
-	staticSub, _ := fs.Sub(staticFS, "static")
-	mux.Handle("GET /static/", http.StripPrefix("/static/", cacheStatic(http.FileServerFS(staticSub))))
+	// Console SPA (§2.8 successor) — same origin (R-29), embedded bundle; all
+	// non-API GETs fall through to the client-routed shell.
+	mux.HandleFunc("GET /v1/me", s.handleMe)
+	mux.Handle("GET /", spaHandler())
 
 	// Agent (per-host bearer; token IS the host identity).
 	mux.HandleFunc("POST /agent/register", s.handleAgentRegister)

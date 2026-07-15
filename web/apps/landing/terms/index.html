@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terms — NodeHive</title>
+<meta name="description" content="NodeHive terms of service and acceptable-use policy.">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<script type="module" src="/src/main.ts"></script>
+</head>
+<body>
+
+<header class="sticky top-0 z-40 border-b border-line/60 bg-bg/80 backdrop-blur-md">
+  <nav class="mx-auto flex h-14 max-w-6xl items-center justify-between px-6" aria-label="Main">
+    <a href="/" class="flex items-center gap-2.5" aria-label="NodeHive home">
+      <svg viewBox="0 0 32 32" class="size-7" aria-hidden="true"><defs><linearGradient id="lg1" x1="4" y1="2" x2="28" y2="30" gradientUnits="userSpaceOnUse"><stop stop-color="#4f8cff"/><stop offset="1" stop-color="#7b5cff"/></linearGradient></defs><polygon points="16,2 28,9 28,23 16,30 4,23 4,9" fill="url(#lg1)"/><polygon points="16,8 22,11.5 22,20.5 16,24 10,20.5 10,11.5" fill="#0a0a0f" opacity="0.85"/><polygon points="16,12 18.5,13.5 18.5,18.5 16,20 13.5,18.5 13.5,13.5" fill="#fff" opacity="0.9"/></svg>
+      <span class="font-mono text-[15px] font-semibold tracking-tight">Node<span class="nh-gradient-text">Hive</span></span>
+    </a>
+    <div class="flex items-center gap-1">
+      <a class="nav-link max-sm:hidden" href="/pricing/">Pricing</a>
+      <a class="nav-link max-sm:hidden" href="https://docs.nodehive.io/">Docs</a>
+      <a class="nav-link max-sm:hidden" href="/hosts/">Hosts</a>
+      <a class="btn-secondary ml-2 !px-4 !py-1.5 !text-sm" href="https://api.nodehive.io/signin">Sign in</a>
+    </div>
+  </nav>
+</header>
+
+<main class="mx-auto max-w-3xl px-6 pb-24 pt-16">
+
+  <span class="section-label">// terms</span>
+  <h1 class="text-4xl font-semibold tracking-tight">Terms of service</h1>
+  <!-- gated: B5 -->
+  <div class="mt-6 rounded-xl border border-warn/40 bg-warn-dim/60 px-5 py-4 text-[15px] leading-relaxed text-amber-100/90">
+    <p><strong class="font-mono text-amber-300">The full legal terms are being finalized and will replace this page before the first paid signup.</strong> The disclosures below are binding on us today and will be carried into the final text unchanged.</p>
+  </div>
+
+  <h2 class="section-title mt-12">What you must know before using NodeHive</h2>
+  <ol class="prose-muted mt-6 space-y-4">
+    <li class="flex gap-4"><span class="flex size-7 shrink-0 items-center justify-center rounded-full border border-line bg-panel-2 font-mono text-xs text-muted">1</span><p class="pt-0.5 text-[15px] leading-relaxed text-muted">A skilled host operator can inspect a running VM — memory and disk. Do not run data you cannot tolerate exposed.</p></li>
+    <!-- copy-ok:durability-negation -->
+    <li class="flex gap-4"><span class="flex size-7 shrink-0 items-center justify-center rounded-full border border-line bg-panel-2 font-mono text-xs text-muted">2</span><p class="pt-0.5 text-[15px] leading-relaxed text-muted">Instance disks are not encrypted at rest and not securely erased on delete; treat deletion as logical, not forensic.</p></li>
+    <li class="flex gap-4"><span class="flex size-7 shrink-0 items-center justify-center rounded-full border border-line bg-panel-2 font-mono text-xs text-muted">3</span><p class="pt-0.5 text-[15px] leading-relaxed text-muted">GPU memory may retain residue from a previous renter and may be readable by the next; do not leave secrets in VRAM.</p></li>
+    <li class="flex gap-4"><span class="flex size-7 shrink-0 items-center justify-center rounded-full border border-line bg-panel-2 font-mono text-xs text-muted">4</span><p class="pt-0.5 text-[15px] leading-relaxed text-muted">Your VM's internet traffic exits via the host's residential/business connection and IP address; expect consumer-grade IP reputation and geolocation.</p></li>
+    <li class="flex gap-4"><span class="flex size-7 shrink-0 items-center justify-center rounded-full border border-line bg-panel-2 font-mono text-xs text-muted">5</span><p class="pt-0.5 text-[15px] leading-relaxed text-muted">The gateway logs connection metadata (your source IP, ports, timestamps, byte counts) for abuse attribution; retained 30 days, then deleted. Session contents are end-to-end encrypted and never visible to the gateway.</p></li>
+    <li class="flex gap-4"><span class="flex size-7 shrink-0 items-center justify-center rounded-full border border-line bg-panel-2 font-mono text-xs text-muted">6</span><p class="pt-0.5 text-[15px] leading-relaxed text-muted">Verify the SSH host-key fingerprint shown on your dashboard on first connect; this is your protection against interception.</p></li>
+    <li class="flex gap-4"><span class="flex size-7 shrink-0 items-center justify-center rounded-full border border-line bg-panel-2 font-mono text-xs text-muted">7</span><p class="pt-0.5 text-[15px] leading-relaxed text-muted">Acceptable use: no unlawful content, no attacking third parties or NodeHive infrastructure, no email spam (port 25 is blocked), no resale of access. Violation = instance deletion and account closure.</p></li>
+    <!-- copy-ok:sla-negation -->
+    <li class="flex gap-4"><span class="flex size-7 shrink-0 items-center justify-center rounded-full border border-line bg-panel-2 font-mono text-xs text-muted">8</span><p class="pt-0.5 text-[15px] leading-relaxed text-muted">No SLA; interruption semantics per the <a href="/pricing/">pricing page</a>.</p></li>
+  </ol>
+
+  <p class="prose-muted mt-10 text-[15px] text-muted">Questions: <a href="mailto:hello@nodehive.io">hello@nodehive.io</a></p>
+
+</main>
+
+<footer class="border-t border-line/60">
+  <div class="prose-muted mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-8 text-sm text-muted">
+    <span class="flex items-center gap-2 font-mono"><svg viewBox="0 0 32 32" class="size-5" aria-hidden="true"><polygon points="16,2 28,9 28,23 16,30 4,23 4,9" fill="#26263a"/><polygon points="16,8 22,11.5 22,20.5 16,24 10,20.5 10,11.5" fill="#8b8b9e"/></svg> NodeHive</span>
+    <p><a href="/">nodehive.io</a> · <a href="https://docs.nodehive.io/">docs</a> · <a href="/terms/">terms</a> · <a href="/hosts/">hosts</a> · <a href="mailto:hello@nodehive.io">hello@nodehive.io</a></p>
+  </div>
+</footer>
+
+</body>
+</html>
