@@ -27,8 +27,8 @@ step-by-step fixes. It is the desktop shell over the `gpudetect` engine.
 
 - **READY** — can serve GPU instances now.
 - **NEEDS SETUP** — a few guided steps (Windows Pro, enable Hyper-V, a BIOS toggle,
-  a host-display fallback, or an experimental consumer-GeForce attempt) get there.
-  The app shows a numbered "How to get this machine ready" guide.
+  a host-display fallback, or the one-step consumer-GeForce passthrough unlock) get
+  there. The app shows a numbered "How to get this machine ready" guide.
 - **REJECT** — only when there is no discrete GPU at all to dedicate.
 
 Exit codes (for the `--json` mode and the `nodehive-hostcheck` CLI): READY=0,

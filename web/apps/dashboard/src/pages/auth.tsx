@@ -1,18 +1,26 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Banner, Button, Field, Logo } from "@nodehive/ui";
+import { Banner, Button, Field, HiveBackdrop, Logo } from "@nodehive/ui";
 import { api, ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
-function AuthFrame({ title, children }: { title: string; children: ReactNode }) {
+function AuthFrame({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
   return (
-    <div className="nh-grid-bg nh-grid-fade flex min-h-screen items-center justify-center px-4">
+    <div className="relative flex min-h-screen items-center justify-center px-4 py-12">
+      <HiveBackdrop />
       <div className="w-full max-w-sm">
-        <div className="mb-6 flex justify-center">
-          <Logo />
+        <div className="mb-7 flex flex-col items-center text-center">
+          <Logo className="[&_svg]:size-9" />
+          <p className="mt-4 text-[13px] text-muted">Raw GPU boxes. SSH in minutes.</p>
         </div>
-        <div className="rounded-xl border border-line bg-panel p-6 shadow-2xl">
-          <h1 className="mb-5 text-center font-mono text-lg font-semibold">{title}</h1>
+        <div className="relative rounded-2xl border border-line bg-panel/70 p-7 shadow-pop backdrop-blur-xl">
+          <div
+            aria-hidden
+            className="nh-gradient-bg-3 absolute inset-x-8 -top-px h-px opacity-70"
+          />
+          <h1 className="mb-1 text-center text-lg font-semibold tracking-tight text-fg">{title}</h1>
+          {subtitle && <p className="mb-5 text-center text-[13px] text-muted">{subtitle}</p>}
+          {!subtitle && <div className="mb-5" />}
           {children}
         </div>
       </div>
@@ -44,7 +52,7 @@ export function SignIn() {
   }
 
   return (
-    <AuthFrame title="Sign in">
+    <AuthFrame title="Sign in" subtitle="Welcome back to your console.">
       <form onSubmit={submit} className="space-y-4">
         {error && <Banner tone="danger">{error}</Banner>}
         <Field label="Email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -53,7 +61,7 @@ export function SignIn() {
           Sign in
         </Button>
       </form>
-      <p className="mt-4 text-center text-[13px] text-muted">
+      <p className="mt-5 text-center text-[13px] text-muted">
         New here? <Link className="text-accent hover:underline" to="/signup">Create an account</Link>
       </p>
     </AuthFrame>
@@ -88,7 +96,7 @@ export function SignUp() {
   }
 
   return (
-    <AuthFrame title="Create your account">
+    <AuthFrame title="Create your account" subtitle="Spin up a whole-GPU box in minutes. No card to start.">
       <form onSubmit={submit} className="space-y-4">
         {error && <Banner tone="danger">{error}</Banner>}
         <Field label="Email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -106,7 +114,7 @@ export function SignUp() {
           Sign up
         </Button>
       </form>
-      <p className="mt-4 text-center text-[13px] text-muted">
+      <p className="mt-5 text-center text-[13px] text-muted">
         Already have an account? <Link className="text-accent hover:underline" to="/signin">Sign in</Link>
       </p>
     </AuthFrame>
@@ -175,14 +183,14 @@ export function Activate() {
 
   return (
     <div className="mx-auto max-w-md">
-      <h1 className="mb-2 font-mono text-xl font-semibold">Connect a device</h1>
+      <h1 className="mb-2 text-xl font-semibold tracking-tight">Connect a device</h1>
       <p className="mb-6 text-sm text-muted">
         Enter the pairing code shown by the NodeHive app on your machine.
       </p>
       {done ? (
         <Banner tone="ok">Device approved. You can return to the app — it will continue on its own.</Banner>
       ) : (
-        <form onSubmit={submit} className="space-y-4 rounded-xl border border-line bg-panel p-6">
+        <form onSubmit={submit} className="space-y-4 rounded-2xl border border-line bg-panel p-6">
           {error && <Banner tone="danger">{error}</Banner>}
           <Field
             label="Pairing code"

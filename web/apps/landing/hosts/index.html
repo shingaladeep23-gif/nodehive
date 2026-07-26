@@ -5,96 +5,110 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Host with NodeHive — Your idle RTX rig can earn its keep</title>
 <meta name="description" content="Rent out a dedicated NVIDIA RTX GPU machine. Invited, identity-verified supply — you earn 65% of the revenue your GPU bills.">
+<meta name="theme-color" content="#050505">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <script type="module" src="/src/main.ts"></script>
 </head>
 <body>
 
-<header class="sticky top-0 z-40 border-b border-line/60 bg-bg/80 backdrop-blur-md">
-  <nav class="mx-auto flex h-14 max-w-6xl items-center justify-between px-6" aria-label="Main">
+<header class="sticky top-0 z-50 border-b border-line/60 bg-bg/70 backdrop-blur-xl">
+  <nav class="mx-auto flex h-16 max-w-6xl items-center justify-between px-6" aria-label="Main">
     <a href="/" class="flex items-center gap-2.5" aria-label="NodeHive home">
-      <svg viewBox="0 0 32 32" class="size-7" aria-hidden="true"><defs><linearGradient id="lg1" x1="4" y1="2" x2="28" y2="30" gradientUnits="userSpaceOnUse"><stop stop-color="#4f8cff"/><stop offset="1" stop-color="#7b5cff"/></linearGradient></defs><polygon points="16,2 28,9 28,23 16,30 4,23 4,9" fill="url(#lg1)"/><polygon points="16,8 22,11.5 22,20.5 16,24 10,20.5 10,11.5" fill="#0a0a0f" opacity="0.85"/><polygon points="16,12 18.5,13.5 18.5,18.5 16,20 13.5,18.5 13.5,13.5" fill="#fff" opacity="0.9"/></svg>
+      <svg viewBox="0 0 32 32" class="size-7" aria-hidden="true"><defs><linearGradient id="lg1" x1="4" y1="2" x2="28" y2="30" gradientUnits="userSpaceOnUse"><stop stop-color="#ffd75e"/><stop offset=".55" stop-color="#ffb300"/><stop offset="1" stop-color="#ff7a00"/></linearGradient></defs><polygon points="16,2 28,9 28,23 16,30 4,23 4,9" fill="url(#lg1)"/><polygon points="16,8 22,11.5 22,20.5 16,24 10,20.5 10,11.5" fill="#050505" opacity="0.85"/><polygon points="16,12 18.5,13.5 18.5,18.5 16,20 13.5,18.5 13.5,13.5" fill="#fff" opacity="0.9"/></svg>
       <span class="font-mono text-[15px] font-semibold tracking-tight">Node<span class="nh-gradient-text">Hive</span></span>
     </a>
     <div class="flex items-center gap-1">
       <a class="nav-link max-sm:hidden" href="/pricing/">Pricing</a>
       <a class="nav-link max-sm:hidden" href="https://docs.nodehive.io/">Docs</a>
       <a class="nav-link max-sm:hidden" href="/hosts/">Hosts</a>
-      <a class="btn-secondary ml-2 !px-4 !py-1.5 !text-sm" href="https://api.nodehive.io/signin">Sign in</a>
+      <a class="nav-link max-sm:hidden" href="/start-hosting/">Start Hosting</a>
+      <a class="nav-signin ml-2 max-sm:hidden" href="https://api.nodehive.io/signin">Sign in</a>
+      <button type="button" id="nav-toggle" class="nav-burger" aria-label="Menu" aria-expanded="false" aria-controls="nav-menu">
+        <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
     </div>
   </nav>
+  <div id="nav-menu" class="hidden border-t border-line/60 bg-bg/95 px-6 py-3 sm:hidden">
+    <a class="nav-link block" href="/pricing/">Pricing</a>
+    <a class="nav-link block" href="https://docs.nodehive.io/">Docs</a>
+    <a class="nav-link block" href="/hosts/">Hosts</a>
+    <a class="nav-link block" href="/start-hosting/">Start Hosting</a>
+    <a class="nav-link block" href="https://api.nodehive.io/signin">Sign in</a>
+  </div>
 </header>
 
 <main>
 
-<section class="hero-glow nh-grid-bg nh-grid-fade">
+<section class="relative isolate overflow-hidden">
+  <div class="hero-aura pointer-events-none absolute inset-0 -z-10" aria-hidden="true"></div>
+  <div class="nh-grid-bg nh-grid-fade pointer-events-none absolute inset-0 -z-10" aria-hidden="true"></div>
   <div class="mx-auto max-w-3xl px-6 pb-16 pt-20">
-    <span class="section-label">// become a host</span>
-    <h1 class="text-balance text-4xl font-semibold tracking-tight sm:text-5xl">Your idle RTX rig can <span class="nh-gradient-text">earn its keep.</span></h1>
-    <p class="mt-6 text-[17px] leading-relaxed text-muted">NodeHive rents SSH-accessible GPU VMs to ML engineers — and the GPUs live in machines like yours. We are not a permissionless marketplace: supply is invited, identity-verified, and small enough that the founder talks to every host. You dedicate a Linux machine; we handle customers, scheduling, networking, and support. Your machine accepts no inbound connections — our agent dials out. You earn 65% of the revenue your GPU bills, paid monthly.</p>
-    <div class="mt-8 flex flex-wrap gap-4">
-      <a class="btn-primary nh-glow" href="mailto:hello@nodehive.io">Apply to host</a>
+    <span class="section-label" data-reveal>become a host</span>
+    <h1 class="text-balance font-serif text-4xl font-semibold leading-[1.05] tracking-tight sm:text-6xl" data-reveal>Your idle RTX rig can <span class="nh-gradient-text">earn its keep.</span></h1>
+    <p class="mt-6 text-pretty text-[17px] leading-relaxed text-muted" data-reveal>NodeHive rents SSH-accessible GPU VMs to ML engineers — and the GPUs live in machines like yours. We are not a permissionless marketplace: supply is invited, identity-verified, and small enough that the founder talks to every host. You dedicate a Linux machine; we handle customers, scheduling, networking, and support. Your machine accepts no inbound connections — our agent dials out. You earn 65% of the revenue your GPU bills, paid monthly.</p>
+    <div class="mt-9 flex flex-wrap gap-4" data-reveal>
+      <a class="btn-primary" href="mailto:hello@nodehive.io">Apply to host</a>
       <a class="btn-secondary" href="#requirements">Check the requirements ↓</a>
     </div>
   </div>
 </section>
 
-<section class="mx-auto max-w-3xl px-6 py-16" id="requirements">
-  <h2 class="section-title">What we ask of you</h2>
-  <p class="mt-2 text-sm text-faint">Lifted from our host qualification checklist — read before applying.</p>
-  <div class="mt-8 overflow-x-auto rounded-xl border border-line bg-panel" data-reveal>
-    <table class="w-full border-collapse text-left text-sm">
+<section class="mx-auto max-w-3xl px-6 py-20" id="requirements">
+  <h2 class="section-title" data-reveal>What we ask of you</h2>
+  <p class="mt-2 text-sm text-faint" data-reveal>Lifted from our host qualification checklist — read before applying.</p>
+  <div class="card mt-8 overflow-x-auto !p-0" data-reveal>
+    <table class="data-table">
       <tr>
-        <th class="border-b border-line px-4 py-2.5 font-mono text-[11px] font-medium uppercase tracking-wider text-muted">Requirement</th>
-        <th class="border-b border-line px-4 py-2.5 font-mono text-[11px] font-medium uppercase tracking-wider text-muted">Minimum</th>
+        <th>Requirement</th>
+        <th>Minimum</th>
       </tr>
       <!-- copy-ok:hosts-gpu-series -->
-      <tr><td class="border-b border-line/60 px-4 py-3 font-mono text-muted">GPU</td><td class="border-b border-line/60 px-4 py-3 leading-relaxed">NVIDIA RTX 3000/4000 series, ≥ 8 GB VRAM, one whole GPU dedicated to NodeHive (RTX 20xx is not supported)</td></tr>
-      <tr><td class="border-b border-line/60 px-4 py-3 font-mono text-muted">Display</td><td class="border-b border-line/60 px-4 py-3 leading-relaxed">Your monitor runs off the iGPU or a <em>different</em> GPU — the dedicated card has nothing plugged in</td></tr>
-      <tr><td class="border-b border-line/60 px-4 py-3 font-mono text-muted">CPU</td><td class="border-b border-line/60 px-4 py-3 leading-relaxed">8 cores / 16 threads with virtualization + IOMMU support (we verify on a call)</td></tr>
-      <tr><td class="border-b border-line/60 px-4 py-3 font-mono text-muted">RAM</td><td class="border-b border-line/60 px-4 py-3 leading-relaxed">32 GB (64 GB preferred)</td></tr>
-      <tr><td class="border-b border-line/60 px-4 py-3 font-mono text-muted">Disk</td><td class="border-b border-line/60 px-4 py-3 leading-relaxed">NVMe SSD with ≥ 1 TB free for us</td></tr>
-      <tr><td class="border-b border-line/60 px-4 py-3 font-mono text-muted">Internet</td><td class="border-b border-line/60 px-4 py-3 leading-relaxed">≥ 50 Mbps up <em>and</em> down, sustained; ISP that doesn't block UDP</td></tr>
-      <tr><td class="border-b border-line/60 px-4 py-3 font-mono text-muted">OS</td><td class="border-b border-line/60 px-4 py-3 leading-relaxed">Fresh Ubuntu 24.04 Server, headless, dedicated to this (our installer checks everything and refuses politely if hardware isolation isn't clean)</td></tr>
-      <tr><td class="border-b border-line/60 px-4 py-3 font-mono text-muted">Commitment</td><td class="border-b border-line/60 px-4 py-3 leading-relaxed">24/7 power, no other heavy workloads, 24 hours' notice before planned maintenance, 14 days' notice if you want out</td></tr>
-      <tr><td class="px-4 py-3 font-mono text-muted">Identity</td><td class="px-4 py-3 leading-relaxed">KYC on a 30-minute video call with the founder — supply is invited, not anonymous</td></tr>
+      <tr><td>GPU</td><td>NVIDIA RTX 3000/4000 series, ≥ 8 GB VRAM, one whole GPU dedicated to NodeHive (RTX 20xx is not supported)</td></tr>
+      <tr><td>Display</td><td>Your monitor runs off the iGPU or a <em>different</em> GPU — the dedicated card has nothing plugged in</td></tr>
+      <tr><td>CPU</td><td>8 cores / 16 threads with virtualization + IOMMU support (we verify on a call)</td></tr>
+      <tr><td>RAM</td><td>32 GB (64 GB preferred)</td></tr>
+      <tr><td>Disk</td><td>NVMe SSD with ≥ 1 TB free for us</td></tr>
+      <tr><td>Internet</td><td>≥ 50 Mbps up <em>and</em> down, sustained; ISP that doesn't block UDP</td></tr>
+      <tr><td>OS</td><td>Fresh Ubuntu 24.04 Server, headless, dedicated to this (our installer checks everything and refuses politely if hardware isolation isn't clean)</td></tr>
+      <tr><td>Commitment</td><td>24/7 power, no other heavy workloads, 24 hours' notice before planned maintenance, 14 days' notice if you want out</td></tr>
+      <tr><td>Identity</td><td>KYC on a 30-minute video call with the founder — supply is invited, not anonymous</td></tr>
     </table>
   </div>
-  <p class="mt-4 text-sm text-muted">On Windows and curious whether your machine qualifies? The <span class="font-mono text-fg">nodehive-hostapp</span> compatibility checker runs a read-only hardware check — nothing installed, nothing changed.</p>
+  <p class="mt-4 text-sm text-muted" data-reveal>On Windows and curious whether your machine qualifies? The <span class="font-mono text-fg">nodehive-hostapp</span> compatibility checker runs a read-only hardware check — nothing installed, nothing changed.</p>
 </section>
 
-<section class="border-y border-line/60 bg-panel/40">
-  <div class="mx-auto max-w-3xl px-6 py-16">
-    <h2 class="section-title">Earnings</h2>
+<section class="border-y border-line/60 bg-panel/30">
+  <div class="mx-auto max-w-3xl px-6 py-20">
+    <h2 class="section-title" data-reveal>Earnings</h2>
     <!-- gated: B1 -->
-    <div class="relative mt-8 overflow-hidden rounded-xl border border-line bg-panel p-8" data-reveal>
-      <div class="nh-gradient-bg absolute inset-x-0 top-0 h-0.5" aria-hidden="true"></div>
-      <p class="mb-4"><span class="font-mono text-4xl font-semibold tracking-tight">65%</span><span class="ml-2 text-muted">of billed revenue</span> <span class="mx-2 text-line-strong">·</span> <span class="font-mono text-4xl font-semibold tracking-tight">$0.39</span><span class="ml-2 text-muted">per billed GPU-hour</span></p>
+    <div class="card relative mt-8 overflow-hidden !p-8" data-reveal>
+      <div class="edge-top absolute inset-x-0 top-0 h-0.5" aria-hidden="true"></div>
+      <p class="mb-4"><span class="stat-num nh-gradient-text">65%</span><span class="ml-2 text-muted">of billed revenue</span> <span class="mx-2 text-line-strong">·</span> <span class="stat-num nh-gradient-text">$0.39</span><span class="ml-2 text-muted">per billed GPU-hour</span></p>
       <p class="text-[15px] leading-relaxed text-muted">You earn <strong class="text-fg">65% of customer revenue for GPU-hours actually billed on your machine</strong>. At today's launch price of $0.60/hour, that's <strong class="text-fg">$0.39 per billed GPU-hour</strong>, paid monthly by bank transfer with an itemized statement. We will not show you a "projected monthly earnings" figure, because we'd be making it up: utilization at launch is unknown and hours your machine is offline or idle bill nothing — so they pay nothing. When we have real utilization data, we'll publish it.</p>
     </div>
 
-    <h2 class="section-title mt-14">What you accept</h2>
-    <p class="mt-4 text-[15px] leading-relaxed text-muted">Honesty cuts both ways. Customer traffic exits from <em>your</em> IP address. We block outbound mail, enforce an acceptable-use policy, verify every customer's payment trail, and keep gateway attribution logs to back you up in any complaint — but you accept residual abuse-complaint risk, and it's in the Host Agreement in plain words.</p>
+    <h2 class="section-title mt-14" data-reveal>What you accept</h2>
+    <p class="mt-4 text-[15px] leading-relaxed text-muted" data-reveal>Honesty cuts both ways. Customer traffic exits from <em>your</em> IP address. We block outbound mail, enforce an acceptable-use policy, verify every customer's payment trail, and keep gateway attribution logs to back you up in any complaint — but you accept residual abuse-complaint risk, and it's in the Host Agreement in plain words.</p>
   </div>
 </section>
 
-<section class="mx-auto max-w-3xl px-6 py-16">
-  <h2 class="section-title">Process</h2>
-  <ol class="mt-8 space-y-4">
+<section class="mx-auto max-w-3xl px-6 py-20">
+  <h2 class="section-title" data-reveal>Process</h2>
+  <ol class="reveal-stagger mt-8 space-y-4">
     <li class="flex gap-4" data-reveal><span class="flex size-8 shrink-0 items-center justify-center rounded-full border border-accent/40 bg-accent/10 font-mono text-sm text-accent">1</span><p class="pt-1 text-[15px] leading-relaxed text-muted">Apply by email with: GPU model, CPU/RAM, disk, a speedtest screenshot, your location, and the hours the machine can be dedicated.</p></li>
     <li class="flex gap-4" data-reveal><span class="flex size-8 shrink-0 items-center justify-center rounded-full border border-accent/40 bg-accent/10 font-mono text-sm text-accent">2</span><p class="pt-1 text-[15px] leading-relaxed text-muted">30-minute video call — identity, live hardware check, expectations.</p></li>
     <li class="flex gap-4" data-reveal><span class="flex size-8 shrink-0 items-center justify-center rounded-full border border-accent/40 bg-accent/10 font-mono text-sm text-accent">3</span><p class="pt-1 text-[15px] leading-relaxed text-muted">Guided installer on fresh Ubuntu 24.04.</p></li>
     <li class="flex gap-4" data-reveal><span class="flex size-8 shrink-0 items-center justify-center rounded-full border border-accent/40 bg-accent/10 font-mono text-sm text-accent">4</span><p class="pt-1 text-[15px] leading-relaxed text-muted">24-hour burn-in test we run.</p></li>
     <li class="flex gap-4" data-reveal><span class="flex size-8 shrink-0 items-center justify-center rounded-full border border-accent/40 bg-accent/10 font-mono text-sm text-accent">5</span><p class="pt-1 text-[15px] leading-relaxed text-muted">You're live. Target: within 7 days of acceptance.</p></li>
   </ol>
-  <p class="prose-muted mt-10 flex flex-wrap items-center gap-3 text-sm text-muted"><a class="btn-primary nh-glow !no-underline" href="mailto:hello@nodehive.io">Apply to host</a> Questions: <a href="mailto:hello@nodehive.io">hello@nodehive.io</a></p>
+  <p class="prose-muted mt-10 flex flex-wrap items-center gap-3 text-sm text-muted" data-reveal><a class="btn-primary !no-underline" href="mailto:hello@nodehive.io">Apply to host</a> Questions: <a href="mailto:hello@nodehive.io">hello@nodehive.io</a></p>
 </section>
 
 </main>
 
 <footer class="border-t border-line/60">
-  <div class="prose-muted mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-8 text-sm text-muted">
-    <span class="flex items-center gap-2 font-mono"><svg viewBox="0 0 32 32" class="size-5" aria-hidden="true"><polygon points="16,2 28,9 28,23 16,30 4,23 4,9" fill="#26263a"/><polygon points="16,8 22,11.5 22,20.5 16,24 10,20.5 10,11.5" fill="#8b8b9e"/></svg> NodeHive</span>
+  <div class="prose-muted mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-10 text-sm text-muted">
+    <span class="flex items-center gap-2 font-mono"><svg viewBox="0 0 32 32" class="size-5" aria-hidden="true"><polygon points="16,2 28,9 28,23 16,30 4,23 4,9" fill="#31312e"/><polygon points="16,8 22,11.5 22,20.5 16,24 10,20.5 10,11.5" fill="#a8a49a"/></svg> NodeHive</span>
     <p><a href="/">nodehive.io</a> · <a href="https://docs.nodehive.io/">docs</a> · <a href="/terms/">terms</a> · <a href="/hosts/">hosts</a> · <a href="mailto:hello@nodehive.io">hello@nodehive.io</a></p>
   </div>
 </footer>

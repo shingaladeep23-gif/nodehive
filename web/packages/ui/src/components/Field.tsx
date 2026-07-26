@@ -15,7 +15,7 @@ export interface FieldProps extends InputHTMLAttributes<HTMLInputElement> {
 }
 
 function Feedback({ hint, error }: { hint?: ReactNode; error?: ReactNode }) {
-  if (error) return <p className="mt-1.5 text-[13px] text-red-400">{error}</p>;
+  if (error) return <p className="mt-1.5 text-[13px] text-danger">{error}</p>;
   if (hint) return <p className="mt-1.5 text-[13px] text-faint">{hint}</p>;
   return null;
 }

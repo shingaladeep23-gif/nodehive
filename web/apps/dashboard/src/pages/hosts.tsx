@@ -1,7 +1,8 @@
 import { type FormEvent, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { HardDrive, Plus, Trash2 } from "lucide-react";
+import { Activity, Coins, HardDrive, Plus, Server, Trash2 } from "lucide-react";
 import {
+  AnimatedNumber,
   Banner,
   Button,
   Card,
@@ -11,6 +12,8 @@ import {
   EmptyState,
   Field,
   Modal,
+  Reveal,
+  Sparkline,
   Spinner,
   Stat,
   StatePill,
@@ -29,6 +32,8 @@ export function HostsPage() {
   const nav = useNavigate();
   const { data, reload } = usePoll<HostRow[]>(() => api.get<HostRow[]>("/v1/hosts"), 30000);
   const { data: payouts } = usePoll<Payout[]>(() => api.get<Payout[]>("/v1/payouts"), 0);
+  const online = data?.filter((h) => h.status === "ONLINE").length ?? 0;
+  const activeVms = data?.reduce((a, h) => a + h.active_instances, 0) ?? 0;
   const [enrollOpen, setEnrollOpen] = useState(false);
   const [name, setName] = useState("");
   const [gpu, setGpu] = useState("");
@@ -55,6 +60,7 @@ export function HostsPage() {
   return (
     <>
       <PageHeader
+        eyebrow="Hosting"
         title="My hosts"
         subtitle="Machines you rent out. You earn 65% of the revenue your GPU bills, paid monthly."
         actions={
@@ -63,6 +69,26 @@ export function HostsPage() {
           </Button>
         }
       />
+
+      {data && data.length > 0 && (
+        <div className="mb-6 grid gap-3 sm:grid-cols-3">
+          <Stat icon={<HardDrive />} label="Hosts" value={<AnimatedNumber value={data.length} />} />
+          <Stat
+            icon={<Activity />}
+            tone={online > 0 ? "ok" : "default"}
+            label="Online"
+            value={<AnimatedNumber value={online} />}
+            sub="taking placements"
+          />
+          <Stat
+            icon={<Server />}
+            tone={activeVms > 0 ? "accent" : "default"}
+            label="Active VMs"
+            value={<AnimatedNumber value={activeVms} />}
+            sub="renting right now"
+          />
+        </div>
+      )}
 
       {data === null ? (
         <Spinner label="loading hosts…" className="py-20" />
@@ -134,7 +160,7 @@ export function HostsPage() {
                     <Td>
                       <div className="flex items-center gap-2">
                         <StatePill state={p.status} tone={p.status === "PAID" ? "ok" : p.status === "HELD" ? "danger" : "warn"} />
-                        {p.hold_reason && <span className="text-[12px] text-red-400">{p.hold_reason}</span>}
+                        {p.hold_reason && <span className="text-[12px] text-danger">{p.hold_reason}</span>}
                       </div>
                     </Td>
                     <Td className="text-[13px] text-muted">{p.paid_at ? new Date(p.paid_at).toLocaleDateString() : "—"}</Td>
@@ -259,6 +285,11 @@ export function HostDetailPage() {
   const nav = useNavigate();
   const { data: host, error, reload } = usePoll<HostRow>(() => api.get<HostRow>(`/v1/hosts/${id}`), 30000, [id]);
   const { data: earnings } = usePoll<HostEarnings>(() => api.get<HostEarnings>(`/v1/hosts/${id}/earnings`), 0, [id]);
+  const earnTrend = earnings
+    ? [...earnings.weeks]
+        .sort((a, b) => a.period_start.localeCompare(b.period_start))
+        .map((w) => w.host_share_usd)
+    : [];
   const [retireOpen, setRetireOpen] = useState(false);
   const [actionErr, setActionErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -283,6 +314,7 @@ export function HostDetailPage() {
   return (
     <>
       <PageHeader
+        eyebrow="Hosting"
         title={
           <span className="flex items-center gap-3">
             {host.name}
@@ -303,19 +335,33 @@ export function HostDetailPage() {
       />
       {actionErr && <Banner tone="danger" className="mb-4">{actionErr}</Banner>}
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-3">
-        <Stat label="Active instances" value={host.active_instances} />
+      <Reveal className="mb-6 grid gap-4 sm:grid-cols-3">
         <Stat
+          icon={<Server />}
+          tone={host.active_instances > 0 ? "accent" : "default"}
+          label="Active instances"
+          value={host.active_instances}
+        />
+        <Stat
+          icon={<Activity />}
+          tone={host.host_reachable ? "ok" : "danger"}
           label="Last heartbeat"
           value={host.last_heartbeat_at ? ageStr(host.last_heartbeat_at) : "never"}
           sub={host.host_reachable ? "reachable" : "not reachable"}
         />
         <Stat
+          icon={<Coins />}
+          tone="ok"
           label="Lifetime earnings"
-          value={earnings ? usd(earnings.total_share_usd) : "…"}
+          value={earnings ? <AnimatedNumber value={earnings.total_share_usd} format={usd} /> : "…"}
           sub={earnings ? `${Math.round(earnings.host_share_pct * 100)}% of billed revenue` : undefined}
+          chart={
+            earnTrend.length >= 2 ? (
+              <Sparkline data={earnTrend} tone="ok" width={220} height={40} ariaLabel="Weekly host earnings over time" />
+            ) : undefined
+          }
         />
-      </div>
+      </Reveal>
 
       <Card>
         <CardHeader title="Weekly earnings" subtitle="GPU-hours actually billed on this machine. Offline or idle hours bill nothing — so they pay nothing." />
@@ -338,7 +384,7 @@ export function HostDetailPage() {
                     <Td className="text-[13px] text-muted">{dateRange(wk.period_start, wk.period_end)}</Td>
                     <Td className="font-mono text-[13px]">{duration(wk.gpu_seconds)}</Td>
                     <Td className="font-mono text-[13px] text-muted">{usd(wk.gross_usd)}</Td>
-                    <Td className="font-mono text-[13px] font-semibold text-green-400">{usd(wk.host_share_usd)}</Td>
+                    <Td className="font-mono text-[13px] font-semibold text-ok">{usd(wk.host_share_usd)}</Td>
                   </Tr>
                 ))}
               </tbody>
@@ -417,7 +463,7 @@ function AvailabilityCard({ hostID, onSaved }: { hostID: string; onSaved: () => 
               type="checkbox"
               checked={always}
               onChange={(e) => setAlways(e.target.checked)}
-              className="size-4 cursor-pointer accent-[#4f8cff]"
+              className="size-4 cursor-pointer accent-[#ffd75e]"
             />
             Always available (24/7)
           </label>

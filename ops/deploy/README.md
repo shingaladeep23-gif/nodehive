@@ -1,21 +1,19 @@
 # NodeHive control-plane deploy (T23/T24)
 
-CX32 VPS, Ubuntu 24.04: `caddy(443,TLS) → 127.0.0.1:8080 nodehive-api → Postgres 16 (localhost)`.
+VPS, Ubuntu 24.04: `caddy(443,TLS) → 127.0.0.1:8080 nodehive-api → Supabase (managed Postgres)`.
 Releases under `/opt/nodehive/releases/<sha>` with a `current` symlink; rollback = symlink flip.
+
+The database is **Supabase** — managed Postgres, so `nodehive-api` connects to it
+with an unchanged connection string. No local Postgres to install, patch, or back
+up. See `SUPABASE.md` for how the schema was applied and how future migrations run.
 
 ## One-time setup
 - `useradd -r -s /usr/sbin/nologin nodehive`; `mkdir -p /opt/nodehive/releases /var/log/nodehive`.
-- Postgres 16 localhost-only; create the `nodehive` db + role.
-- `/etc/nodehive/api.env` (chmod 600):
-  ```
-  NH_DSN=postgres://nodehive@/nodehive            # unix socket / peer auth
-  NH_ADDR=127.0.0.1:8080
-  NH_MIGRATIONS_DIR=/opt/nodehive/current/migrations
-  NH_GATEWAY_HOST=gw.nodehive.io
-  NH_BASE_URL=https://api.nodehive.io
-  NH_COOKIE_SECURE=true
-  NH_MAIL_FILE=/var/log/nodehive/mail.log
-  ```
+- **Database:** already provisioned in Supabase (project `pamcagyfwqrssbvaxezd`, region
+  ap-southeast-1). Grab the **Session pooler** connection string from Supabase →
+  Project Settings → Database, with your DB password.
+- `/etc/nodehive/api.env` (chmod 600): copy `api.env.example` and fill the `[SECRET]`
+  values — most importantly `NH_DSN` (the Supabase connection string) and SMTP.
 - `cp nodehive-api.service /etc/systemd/system/ && systemctl enable nodehive-api`.
 - `cp Caddyfile /etc/caddy/Caddyfile` (set `NODEHIVE_API_FQDN`); `systemctl reload caddy`.
 

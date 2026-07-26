@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
-import { Play, Plus } from "lucide-react";
+import { Activity, HardDrive, Play, Plus, Server, TriangleAlert } from "lucide-react";
 import {
+  AnimatedNumber,
   Banner,
   Button,
   Card,
@@ -8,9 +9,12 @@ import {
   CardHeader,
   CodeBlock,
   Field,
+  Gauge,
   Modal,
   Spinner,
+  Stat,
   StatePill,
+  StatusTag,
   Table,
   Td,
   Th,
@@ -34,6 +38,12 @@ export function AdminHostsPage() {
   const [actionErr, setActionErr] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
 
+  const online = data?.filter((h) => h.status === "ONLINE").length ?? 0;
+  const activeVms = data?.reduce((a, h) => a + h.active_instances, 0) ?? 0;
+  const flagged =
+    data?.filter((h) => h.quarantined_at || h.payout_hold || h.preflight_errors?.length > 0 || h.drift?.length > 0)
+      .length ?? 0;
+
   async function setStatus(id: string, status: string) {
     setActionErr("");
     try {
@@ -47,6 +57,7 @@ export function AdminHostsPage() {
   return (
     <>
       <PageHeader
+        eyebrow="Operations"
         title="Fleet"
         subtitle="Every host, curated and self-serve. ONLINE takes placements; DRAINING serves out; RETIRED is gone."
         actions={
@@ -57,11 +68,30 @@ export function AdminHostsPage() {
       />
       {error && <Banner tone="danger" className="mb-4">{error.message}</Banner>}
       {actionErr && <Banner tone="danger" className="mb-4">{actionErr}</Banner>}
+      {data && data.length > 0 && (
+        <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Stat icon={<HardDrive />} label="Hosts" value={<AnimatedNumber value={data.length} />} />
+          <Stat icon={<Activity />} tone={online > 0 ? "ok" : "default"} label="Online" value={<AnimatedNumber value={online} />} sub="taking placements" />
+          <Stat icon={<Server />} tone={activeVms > 0 ? "accent" : "default"} label="Active VMs" value={<AnimatedNumber value={activeVms} />} />
+          <Stat
+            icon={<TriangleAlert />}
+            tone={flagged > 0 ? "danger" : "default"}
+            label="Needs attention"
+            value={<AnimatedNumber value={flagged} />}
+            sub={flagged > 0 ? "quarantine / hold / drift" : "all clear"}
+          />
+        </div>
+      )}
       {data === null ? (
         <Spinner label="loading fleet…" className="py-20" />
       ) : (
         <div className="space-y-4">
-          {data.map((h) => (
+          {data.map((h) => {
+            const diskUsed =
+              h.disk_total_gb != null && h.disk_free_gb != null ? h.disk_total_gb - h.disk_free_gb : null;
+            const diskPct = diskUsed != null && h.disk_total_gb ? (diskUsed / h.disk_total_gb) * 100 : 0;
+            const diskTone = diskPct >= 90 ? "danger" : diskPct >= 75 ? "warn" : "accent";
+            return (
             <Card key={h.id}>
               <CardHeader
                 title={
@@ -91,24 +121,46 @@ export function AdminHostsPage() {
                   </>
                 }
               />
-              <CardBody className="grid gap-x-8 gap-y-2 text-[13px] sm:grid-cols-2 lg:grid-cols-4">
-                <div>
-                  <span className="text-muted">Heartbeat:</span>{" "}
-                  {h.last_heartbeat_at ? ageStr(h.last_heartbeat_at) + " ago" : "never"}
+              <CardBody className="space-y-4 text-[13px]">
+                <div className="flex flex-wrap gap-2">
+                  {h.attested_ok === true && <StatusTag label="attested" tone="ok" />}
+                  {h.attested_ok === false && <StatusTag label="attestation FAIL" tone="danger" pulse />}
+                  {h.attested_ok == null && <StatusTag label="attestation pending" tone="neutral" />}
+                  {h.host_reachable ? (
+                    <StatusTag label="reachable" tone="ok" />
+                  ) : (
+                    <StatusTag label="unreachable" tone="danger" pulse />
+                  )}
+                  {h.payout_hold && <StatusTag label="payout hold" tone="warn" />}
+                  {h.reputation != null && <StatusTag label={`reputation ${h.reputation}`} tone="neutral" />}
                 </div>
-                <div>
-                  <span className="text-muted">WG handshake:</span>{" "}
-                  {h.wg_handshake_age_s !== null ? `${h.wg_handshake_age_s}s` : "—"}
+                <div className="grid gap-x-8 gap-y-2 sm:grid-cols-2 lg:grid-cols-4">
+                  <div>
+                    <span className="text-muted">Heartbeat:</span>{" "}
+                    {h.last_heartbeat_at ? ageStr(h.last_heartbeat_at) + " ago" : "never"}
+                  </div>
+                  <div>
+                    <span className="text-muted">WG handshake:</span>{" "}
+                    {h.wg_handshake_age_s !== null ? `${h.wg_handshake_age_s}s` : "—"}
+                  </div>
+                  <div>
+                    <span className="text-muted">Active VMs:</span> {h.active_instances}
+                  </div>
+                  <div>
+                    <span className="text-muted">Disk budget:</span> {h.disk_budget_gb} GB
+                  </div>
                 </div>
-                <div>
-                  <span className="text-muted">Disk:</span> {h.disk_free_gb ?? "?"} / {h.disk_total_gb ?? "?"} GB free
-                  (budget {h.disk_budget_gb})
-                </div>
-                <div>
-                  <span className="text-muted">Active VMs:</span> {h.active_instances}
-                </div>
+                {diskUsed != null && (
+                  <Gauge
+                    value={diskUsed}
+                    max={h.disk_total_gb!}
+                    tone={diskTone}
+                    label="Disk used on host"
+                    caption={`${h.disk_free_gb} GB free of ${h.disk_total_gb} GB`}
+                  />
+                )}
                 {h.gpus?.length > 0 && (
-                  <div className="sm:col-span-2 lg:col-span-4">
+                  <div>
                     <span className="text-muted">GPUs:</span>{" "}
                     <span className="font-mono text-[12px]">
                       {h.gpus.map((g) => `${g.pci_address} ${g.model} (${g.status})`).join(" · ")}
@@ -116,20 +168,17 @@ export function AdminHostsPage() {
                   </div>
                 )}
                 {h.preflight_errors?.length > 0 && (
-                  <div className="sm:col-span-2 lg:col-span-4">
-                    <Banner tone="danger">preflight: {h.preflight_errors.join("; ")}</Banner>
-                  </div>
+                  <Banner tone="danger">preflight: {h.preflight_errors.join("; ")}</Banner>
                 )}
                 {h.drift?.length > 0 && (
-                  <div className="sm:col-span-2 lg:col-span-4">
-                    <Banner tone="warn">
-                      drift: {h.drift.map((d) => d.kind + (d.instance_id ? ` (${d.instance_id.slice(0, 8)})` : "")).join("; ")}
-                    </Banner>
-                  </div>
+                  <Banner tone="warn">
+                    drift: {h.drift.map((d) => d.kind + (d.instance_id ? ` (${d.instance_id.slice(0, 8)})` : "")).join("; ")}
+                  </Banner>
                 )}
               </CardBody>
             </Card>
-          ))}
+            );
+          })}
         </div>
       )}
       <AdminCreateHostModal open={createOpen} onClose={() => setCreateOpen(false)} onCreated={() => void reload()} />
@@ -204,6 +253,7 @@ export function AdminBillingPage() {
   return (
     <>
       <PageHeader
+        eyebrow="Operations"
         title="Billing runs"
         subtitle="Shadow billing: computed metering vs the manual weekly statements. Nothing charges off this."
         actions={
@@ -241,7 +291,7 @@ export function AdminBillingPage() {
                       <Td className="text-[13px]">{l.email}</Td>
                       <Td className="font-mono text-[12px] text-muted">{l.instance_id.slice(0, 8)}</Td>
                       <Td className="font-mono text-[13px]">{duration(l.billable_seconds)}</Td>
-                      <Td className="font-mono text-[13px] text-green-400">
+                      <Td className="font-mono text-[13px] text-ok">
                         {l.credited_seconds > 0 ? duration(l.credited_seconds) : "—"}
                       </Td>
                       <Td className="font-mono text-[13px] font-semibold">{usd(l.amount_usd)}</Td>
@@ -273,7 +323,7 @@ export function AdminPayoutsPage() {
 
   return (
     <>
-      <PageHeader title="Payouts" subtitle="Host earnings for the current week; disbursed out of band, marked paid here." />
+      <PageHeader eyebrow="Operations" title="Payouts" subtitle="Host earnings for the current week; disbursed out of band, marked paid here." />
       {error && <Banner tone="danger" className="mb-4">{error.message}</Banner>}
       {actionErr && <Banner tone="danger" className="mb-4">{actionErr}</Banner>}
       {data === null ? (
@@ -300,7 +350,7 @@ export function AdminPayoutsPage() {
                 <Td>
                   <div className="flex items-center gap-2">
                     <StatePill state={p.status} tone={p.status === "PAID" ? "ok" : p.status === "HELD" ? "danger" : "warn"} />
-                    {p.hold_reason && <span className="text-[12px] text-red-400">{p.hold_reason}</span>}
+                    {p.hold_reason && <span className="text-[12px] text-danger">{p.hold_reason}</span>}
                   </div>
                 </Td>
                 <Td>
@@ -341,7 +391,7 @@ export function AdminRolesPage() {
 
   return (
     <>
-      <PageHeader title="Roles" subtitle="user = customer · support = read-only admin views · admin = everything" />
+      <PageHeader eyebrow="Operations" title="Roles" subtitle="user = customer · support = read-only admin views · admin = everything" />
       {error && <Banner tone="danger" className="mb-4">{error.message}</Banner>}
       {actionErr && <Banner tone="danger" className="mb-4">{actionErr}</Banner>}
 
@@ -394,7 +444,7 @@ export function AdminGatewaysPage() {
 
   return (
     <>
-      <PageHeader title="Gateways" subtitle="WireGuard edges customers SSH through. Provisioned via the ops runbook." />
+      <PageHeader eyebrow="Operations" title="Gateways" subtitle="WireGuard edges customers SSH through. Provisioned via the ops runbook." />
       {error && <Banner tone="danger" className="mb-4">{error.message}</Banner>}
       {data === null ? (
         <Spinner label="loading…" className="py-20" />

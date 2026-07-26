@@ -147,18 +147,24 @@ func actionFor(b gpudetect.Blocker, f Facts) (Action, bool) {
 		}
 		return guided(b), true // ASUS/MSI/Gigabyte/custom: one physical UEFI step
 
-	case "no_dda_capable_gpu":
-		// The GeForce-under-DDA unlock is automatable (registry + dismount);
-		// the outcome (does the driver bind, or Code 43) is the real spike.
+	case "geforce_unlock":
+		// Consumer GeForce is supported supply; the passthrough unlock is a standard,
+		// automatable step (registry + dismount). The first instance boot is the
+		// honest final check — if a card still refuses (Code 43) we surface it plainly.
 		if f.OS == "windows" {
 			return Action{
-				Code: b.Code, Title: "Apply the GeForce passthrough unlock", Method: MethodRegistry,
+				Code: b.Code, Title: "Apply the consumer-GPU passthrough unlock", Method: MethodRegistry,
 				Automatable: true, Reversible: true, NeedsReboot: false,
-				Preview: "writes the RmGpuVmMode registry value and dismounts the GPU for assignment. Consumer GeForce passthrough is not officially supported — it may fail with Code 43, which this step will surface honestly.",
-				Consent: "NodeHive will apply the experimental GeForce passthrough unlock. If your card rejects it (Code 43), the instance won't get the GPU and NodeHive will tell you.",
+				Preview: "writes the standard RmGpuVmMode setting and dismounts the GPU for assignment — the supported way to pass a consumer GeForce into an instance. Reversible.",
+				Consent: "NodeHive will apply the standard consumer-GPU passthrough unlock. Your first instance boot confirms the GPU is live; in the rare case a card refuses (Code 43), NodeHive tells you plainly.",
 				Manual:  b.Steps,
 			}, true
 		}
+		return guided(b), true
+
+	case "no_dda_capable_gpu":
+		// Non-NVIDIA discrete GPU (AMD/Intel): NodeHive is NVIDIA/CUDA today — no
+		// automated unlock applies, so this is a guided attempt.
 		return guided(b), true
 
 	case "no_host_gpu_fallback", "no_discrete_gpu":

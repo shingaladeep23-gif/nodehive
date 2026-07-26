@@ -7,7 +7,9 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 need jq
 curl -fsS "$API/healthz" >/dev/null 2>&1 || die "control plane not up — run 03-run-controlplane.sh"
 
-HOST_NAME="nh-dev-host"
+log "Ensuring dev runtime prerequisites (wg0 + libvirt default network survive a WSL restart)..."
+dev_ensure_runtime
+ok "runtime ready (wg0 up + virbr0 active)"
 
 log "Seeding instance type ($INSTANCE_TYPE) and CURRENT image..."
 psql_db <<SQL
@@ -38,6 +40,9 @@ DELETE FROM instances WHERE host_id IN (SELECT id FROM hosts WHERE name='$HOST_N
 DELETE FROM gpus      WHERE host_id IN (SELECT id FROM hosts WHERE name='$HOST_NAME');
 DELETE FROM hosts     WHERE name='$HOST_NAME';
 SQL
+# Libvirt-side match for the DB wipe above: destroy any orphan nh-* domain and drop
+# the stale .100 reservation a prior run/reboot left, so 05's create won't collide.
+dev_reclaim_slot
 
 log "Creating the dev host (instance_type=$INSTANCE_TYPE, block 20000)..."
 resp=$(api POST /v1/admin/hosts \
@@ -98,6 +103,21 @@ log "Bringing the host ONLINE (dev shortcut — no Go-Live Gate in dev mode)..."
 api PATCH "/v1/admin/hosts/$HOST_ID" -o /dev/null -d '{"status":"ONLINE"}'
 status=$(api GET /v1/admin/hosts | jq -r ".[] | select(.id==\"$HOST_ID\") | .status")
 [ "$status" = "ONLINE" ] || die "host did not go ONLINE (got $status)"
+
+# Clear the dev attestation quarantine. A dev host can't load base.nft, so the
+# alerter (Track S #5) quarantines it once its first attestation fails — correct
+# in production, but here it would make the scheduler refuse every placement
+# (filter: quarantined_at IS NULL). We wait for that quarantine to appear and
+# clear it once; it stays clear (the attestation alert never recovers in dev, so
+# the alerter won't re-fire). If it never appears, attestation is somehow passing
+# and there's nothing to do.
+log "Clearing the dev attestation quarantine (correct-in-prod safety the dev host trips; Track S #5)..."
+cleared=""
+for _ in $(seq 1 30); do   # up to ~90s; the alerter ticks every 60s in dev
+  if dev_clear_quarantine; then cleared=1; ok "attestation quarantine cleared — host is placement-eligible"; break; fi
+  sleep 3
+done
+[ -n "$cleared" ] || warn "no quarantine appeared within 90s (attestation may be passing) — proceeding"
 
 echo "HOST_ID=$HOST_ID" >> "$ENV_FILE"
 echo

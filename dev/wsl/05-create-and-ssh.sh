@@ -5,6 +5,16 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 need jq
 curl -fsS "$API/healthz" >/dev/null 2>&1 || die "control plane not up — run 03/04 first"
 
+# Reboot-safe: re-establish wg0 + the libvirt default network if a WSL restart
+# dropped them (04 does this too; non-destructive, so harmless to repeat here for
+# a standalone 05 run). Does NOT reclaim the slot — that's 04's fresh-start job.
+dev_ensure_runtime
+
+# Defensive: 04 already cleared the dev host's attestation quarantine, but if the
+# alerter re-raised it (or 04 was run long ago), clear it again so placement can
+# proceed. Normally a no-op. See dev_clear_quarantine() / Track S #5 in lib.sh.
+dev_clear_quarantine && ok "cleared a lingering dev attestation quarantine" || true
+
 KEY="$DEV_HOME/id_ed25519"
 if [ ! -f "$KEY" ]; then
   log "Generating a throwaway SSH keypair..."

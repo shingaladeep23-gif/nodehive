@@ -40,7 +40,11 @@ func WireGuardPeers(iface string, peers []Peer) [][]string {
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].WGIP < sorted[j].WGIP })
 	var out [][]string
 	for _, p := range sorted {
-		out = append(out, []string{"set", iface, "peer", p.WGPubkey, "allowed-ips", p.WGIP + "/32"})
+		// persistent-keepalive keeps the gateway↔host tunnel — and the host's
+		// consumer-NAT mapping in front of it — warm, so the first customer packet
+		// after an idle gap doesn't wait on a fresh WireGuard handshake RTT before
+		// the SSH byte can even start. 25s is the WireGuard-recommended interval.
+		out = append(out, []string{"set", iface, "peer", p.WGPubkey, "allowed-ips", p.WGIP + "/32", "persistent-keepalive", "25"})
 	}
 	return out
 }
@@ -64,6 +68,20 @@ func NftRuleset(wgIface string, dnats []DNAT) string {
 	b.WriteString("  chain postrouting {\n")
 	b.WriteString("    type nat hook postrouting priority srcnat;\n")
 	fmt.Fprintf(&b, "    oifname \"%s\" masquerade;\n", wgIface)
+	b.WriteString("  }\n")
+	// Forward chain: clamp every forwarded SYN's MSS down to the path MTU. The
+	// customer's SYN enters the WireGuard tunnel (MTU ~1420) right here at the
+	// gateway; without this clamp the two ends negotiate a ~1460 MSS off the
+	// public 1500 link, then full-size guest segments hit the smaller tunnel and
+	// fragment — or, behind a PMTUD blackhole, stall the session outright. The
+	// host's netshim clamps the guest side; the gateway is the only hop that sees
+	// (and must clamp) the customer's SYN. Same rule netshim uses. A filter base
+	// chain coexists with the nat chains above in this single inet table, and its
+	// policy accept is not final across the other hooks, so it opens nothing.
+	b.WriteString("  chain forward {\n")
+	b.WriteString("    type filter hook forward priority filter - 1; policy accept;\n")
+	b.WriteString("    ct status dnat accept\n")
+	b.WriteString("    tcp flags syn tcp option maxseg size set rt mtu\n")
 	b.WriteString("  }\n")
 	b.WriteString("}\n")
 	return b.String()

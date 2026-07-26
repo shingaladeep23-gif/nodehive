@@ -75,14 +75,14 @@ func TestPlanEditionUpgradeNeverAutomated(t *testing.T) {
 
 func TestGeForceUnlockAutomatableButHonest(t *testing.T) {
 	r := gpudetect.Readiness{Blockers: []gpudetect.Blocker{
-		{Code: "no_dda_capable_gpu", Fix: gpudetect.FixAttempt, Steps: []string{"attempt"}},
+		{Code: "geforce_unlock", Fix: gpudetect.FixSoftware, Steps: []string{"unlock"}},
 	}}
 	p := Plan(r, Facts{OS: "windows", Vendor: VendorLenovo})
 	if len(p) != 1 || !p[0].Automatable || p[0].Method != MethodRegistry {
 		t.Fatalf("GeForce unlock must be automatable via registry: %+v", p)
 	}
 	if !strings.Contains(strings.ToLower(p[0].Consent), "code 43") {
-		t.Fatal("consent must state the Code-43 risk honestly")
+		t.Fatal("consent must still name the Code-43 fallback honestly")
 	}
 }
 

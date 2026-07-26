@@ -1,23 +1,51 @@
 // nodehive-hostcheck is the M4A compatibility check: it runs the gpudetect
-// collector + readiness evaluation on the current Windows host and prints whether
-// it can serve the NodeHive product (a whole, dedicated GPU via Hyper-V DDA),
-// with the exact blockers and how each is fixed. It is the engine the desktop
-// app's "Run compatibility check" step will embed. Exit: READY=0, NEEDS_SETUP=2,
-// REJECT=3, error=1.
+// collector + readiness evaluation on the current Windows host and reports
+// whether it can serve the NodeHive product (a whole, dedicated GPU via Hyper-V
+// DDA), with the exact blockers and how each is fixed.
+//
+// Two output modes over the SAME verdict:
+//   - default: human-readable text (for a host reading it in a console).
+//   - --json:  the shared hostreport.View, which the Electron desktop app embeds
+//     as its "Run compatibility check" engine.
+//
+// Exit: READY=0, NEEDS_SETUP=2, REJECT=3, error=1.
 package main
 
 import (
 	"context"
+	"encoding/json"
+	"flag"
 	"fmt"
 	"os"
 	"time"
 
 	"nodehive/agent/internal/gpudetect"
+	"nodehive/agent/internal/hostreport"
 )
 
+// version is stamped at build time: -ldflags "-X main.version=$(git describe)".
+var version = "dev"
+
 func main() {
+	jsonOut := flag.Bool("json", false, "print the machine-readable hostreport.View and exit")
+	showVersion := flag.Bool("version", false, "print version and exit")
+	flag.Parse()
+
+	if *showVersion {
+		fmt.Println(version)
+		return
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+
+	if *jsonOut {
+		v := hostreport.Run(ctx)
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(v)
+		os.Exit(hostreport.ExitCode(v.Verdict))
+	}
 
 	h, err := gpudetect.Collect(ctx)
 	if err != nil {
@@ -67,12 +95,5 @@ func main() {
 		}
 	}
 
-	switch r.Verdict {
-	case gpudetect.Ready:
-		os.Exit(0)
-	case gpudetect.NeedsSetup:
-		os.Exit(2)
-	default:
-		os.Exit(3)
-	}
+	os.Exit(hostreport.ExitCode(r.Verdict))
 }

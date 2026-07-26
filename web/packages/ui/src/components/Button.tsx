@@ -13,12 +13,12 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const variants: Record<Variant, string> = {
   primary:
-    "nh-gradient-bg text-accent-fg font-medium hover:brightness-110 active:brightness-95 disabled:brightness-75",
+    "nh-gradient-bg text-accent-fg font-medium shadow-elev hover:-translate-y-px hover:brightness-110 hover:shadow-glow active:translate-y-0 active:brightness-95 disabled:translate-y-0 disabled:shadow-none disabled:brightness-75",
   secondary:
-    "bg-panel-2 border border-line text-fg hover:border-line-strong hover:bg-panel",
+    "bg-panel-2 border border-line text-fg hover:border-line-strong hover:bg-panel hover:-translate-y-px active:translate-y-0",
   ghost: "text-muted hover:text-fg hover:bg-panel-2",
   danger:
-    "bg-danger-dim border border-danger/40 text-red-300 hover:border-danger hover:text-red-200",
+    "bg-danger-dim border border-danger/40 text-danger hover:border-danger hover:text-red-200",
 };
 
 const sizes: Record<Size, string> = {

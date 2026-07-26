@@ -25,6 +25,10 @@ type Config struct {
 	GatewayHost  string // gw.nodehive.io — rendered into ssh_command
 	BaseURL      string // for verification links
 	CookieSecure bool   // false in local dev/tests (no TLS)
+	// AuthRatePerMin caps unauthenticated /v1/auth/* requests per IP per minute.
+	// 0 => the production default (10). Raised by load/E2E harnesses that drive
+	// many auth flows from a single IP.
+	AuthRatePerMin int
 }
 
 type Server struct {
@@ -36,8 +40,12 @@ type Server struct {
 }
 
 func New(cfg Config, st *store.Store, mail mailer.Mailer, sched Nudger) http.Handler {
+	authRate := cfg.AuthRatePerMin
+	if authRate <= 0 {
+		authRate = 10 // production default
+	}
 	s := &Server{cfg: cfg, st: st, mail: mail, sched: sched,
-		limits: httpx.NewRateLimiter(10, time.Minute)}
+		limits: httpx.NewRateLimiter(authRate, time.Minute)}
 
 	mux := http.NewServeMux()
 

@@ -1,0 +1,48 @@
+{
+  "name": "nodehive-host",
+  "productName": "NodeHive Host",
+  "version": "0.1.0",
+  "description": "NodeHive Host — turn your idle NVIDIA RTX GPU into income. Secure, thermal-aware desktop host client.",
+  "author": {
+    "name": "NodeHive",
+    "email": "hello@nodehive.io"
+  },
+  "homepage": "https://nodehive.io/start-hosting/",
+  "license": "UNLICENSED",
+  "private": true,
+  "type": "module",
+  "main": "dist-electron/electron/main.js",
+  "scripts": {
+    "dev": "vite",
+    "build:renderer": "vite build",
+    "build:electron": "tsc -p tsconfig.node.json && node scripts/postbuild-electron.mjs",
+    "build:engine": "node scripts/build-engine.mjs",
+    "build": "npm run build:electron && npm run build:renderer",
+    "pack": "npm run build:engine && npm run build && electron-builder --dir",
+    "dist": "npm run build:engine && npm run build && electron-builder --win --publish never",
+    "publish": "npm run build:engine && npm run build && electron-builder --win --publish always",
+    "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.json --noEmit",
+    "test:e2e": "npm run build && playwright test",
+    "test:load": "node tests/load/run.mjs"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9",
+    "systeminformation": "^5.23.5"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.61.1",
+    "@tailwindcss/vite": "^4.1.11",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8",
+    "lucide-react": "^0.525.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tailwindcss": "^4.1.11",
+    "typescript": "^5.9.2",
+    "vite": "^7.1.0"
+  }
+}

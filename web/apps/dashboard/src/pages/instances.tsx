@@ -1,12 +1,15 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Plus, Server } from "lucide-react";
+import { Cpu, Plus, Server, Wifi } from "lucide-react";
 import {
+  AnimatedNumber,
   Banner,
   Button,
   EmptyState,
   Spinner,
+  Stat,
   StatePill,
+  StatusTag,
   Table,
   Td,
   Th,
@@ -36,16 +39,25 @@ export function InstancesPage() {
 
   const active = useMemo(() => data?.filter((r) => r.state !== "DESTROYED") ?? [], [data]);
   const destroyed = useMemo(() => data?.filter((r) => r.state === "DESTROYED") ?? [], [data]);
+  const running = useMemo(() => active.filter((r) => r.state === "RUNNING"), [active]);
+  const reachable = useMemo(
+    () => running.filter((r) => r.host_reachable).length,
+    [running],
+  );
 
   return (
     <>
       <PageHeader
+        eyebrow="Compute"
         title="Instances"
         subtitle="Whole-GPU VMs. Billed only for reachable hours."
         actions={
-          <Button variant="primary" onClick={() => nav("/instances/new")}>
-            <Plus className="size-4" /> Create instance
-          </Button>
+          <div className="flex items-center gap-3">
+            {running.length > 0 && <StatusTag label="live" tone="accent" pulse className="max-sm:hidden" />}
+            <Button variant="primary" onClick={() => nav("/instances/new")}>
+              <Plus className="size-4" /> Create instance
+            </Button>
+          </div>
         }
       />
       {error && <Banner tone="danger" className="mb-4">{error.message}</Banner>}
@@ -63,7 +75,18 @@ export function InstancesPage() {
           }
         />
       ) : (
-        <Table>
+        <>
+          <div className="mb-6 grid gap-3 sm:grid-cols-3">
+            <Stat label="Active" value={<AnimatedNumber value={active.length} />} icon={<Server />} />
+            <Stat label="Running" value={<AnimatedNumber value={running.length} />} tone="accent" icon={<Cpu />} />
+            <Stat
+              label="Reachable now"
+              value={<AnimatedNumber value={reachable} />}
+              icon={<Wifi />}
+              sub="these accrue billing"
+            />
+          </div>
+          <Table>
           <thead>
             <tr>
               <Th>Name</Th>
@@ -95,7 +118,8 @@ export function InstancesPage() {
               </Tr>
             ))}
           </tbody>
-        </Table>
+          </Table>
+        </>
       )}
       {destroyed.length > 0 && (
         <details className="mt-6">

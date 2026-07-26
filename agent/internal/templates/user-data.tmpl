@@ -8,6 +8,17 @@ users:
       - {{.SSHPublicKey}}
 ssh_pwauth: false
 disable_root: true
+write_files:
+  - path: /etc/ssh/sshd_config.d/60-nodehive.conf
+    permissions: '0644'
+    content: |
+      # Trim SSH connection-setup latency for the renter's interactive session:
+      # skip the reverse-DNS lookup and GSSAPI negotiation that otherwise add a
+      # round-trip (or a multi-second stall on a slow resolver) to every connect.
+      UseDNS no
+      GSSAPIAuthentication no
+runcmd:
+  - [ systemctl, reload, ssh ]
 growpart:
   mode: auto
   devices: ['/']

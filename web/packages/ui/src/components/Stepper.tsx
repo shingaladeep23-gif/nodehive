@@ -23,9 +23,9 @@ export function Stepper({
             <span
               className={cn(
                 "flex size-6 items-center justify-center rounded-full border font-mono text-[11px]",
-                done && "border-ok/50 bg-ok-dim text-green-400",
+                done && "border-ok/50 bg-ok-dim text-ok",
                 active && !failed && "border-accent bg-accent/10 text-accent",
-                active && failed && "border-danger bg-danger-dim text-red-400",
+                active && failed && "border-danger bg-danger-dim text-danger",
                 !done && !active && "border-line bg-panel-2 text-faint",
               )}
               aria-hidden
@@ -37,7 +37,7 @@ export function Stepper({
                 "ml-2 text-[13px]",
                 done && "text-muted",
                 active && !failed && "font-medium text-fg",
-                active && failed && "font-medium text-red-400",
+                active && failed && "font-medium text-danger",
                 !done && !active && "text-faint",
               )}
             >

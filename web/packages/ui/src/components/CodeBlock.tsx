@@ -43,7 +43,7 @@ export function CodeBlock({
           aria-label="Copy to clipboard"
           className="absolute right-2 top-2 cursor-pointer rounded-md border border-line bg-panel-2 p-1.5 text-muted opacity-0 transition-opacity duration-150 hover:text-fg focus-visible:opacity-100 group-hover:opacity-100"
         >
-          {copied ? <Check className="size-3.5 text-green-400" /> : <Copy className="size-3.5" />}
+          {copied ? <Check className="size-3.5 text-ok" /> : <Copy className="size-3.5" />}
         </button>
       </div>
     </div>

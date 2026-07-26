@@ -105,10 +105,19 @@ func TestEvaluate(t *testing.T) {
 		code string // a blocker code that must be present ("" = none required)
 	}{
 		{"ready_pro_quadro", ready, Ready, ""},
-		// Consumer GeForce is now a guided (experimental) NEEDS_SETUP, not a dead-end REJECT.
+		// Consumer GeForce is supported supply: a fresh card gets the one-step
+		// unlock (NEEDS_SETUP), never a dead-end REJECT.
 		{"home_geforce", HostInfo{HyperVCapable: false, Adapters: []Adapter{geforce, igpu}}, NeedsSetup, "edition_no_hyperv"},
 		{"pro_geforce_only", HostInfo{HyperVCapable: true, HyperVEnabled: true, VirtFirmwareEnabled: true,
-			IOMMUKnown: true, IOMMUActive: true, Adapters: []Adapter{geforce, igpu}}, NeedsSetup, "no_dda_capable_gpu"},
+			IOMMUKnown: true, IOMMUActive: true, Adapters: []Adapter{geforce, igpu}}, NeedsSetup, "geforce_unlock"},
+		// An already-unlocked GeForce (assignable) is fully READY, like any pro card.
+		{"geforce_assignable_ready", HostInfo{HyperVCapable: true, HyperVEnabled: true, VirtFirmwareEnabled: true,
+			IOMMUKnown: true, IOMMUActive: true, Adapters: []Adapter{
+				{Vendor: VendorNVIDIA, Model: "NVIDIA GeForce RTX 4090", Brand: "GeForce", DDAAssignable: true}, igpu}}, Ready, ""},
+		// A non-NVIDIA discrete GPU is the guided attempt path (NVIDIA/CUDA only today).
+		{"amd_discrete_no_cuda", HostInfo{HyperVCapable: true, HyperVEnabled: true, VirtFirmwareEnabled: true,
+			IOMMUKnown: true, IOMMUActive: true, Adapters: []Adapter{
+				{Vendor: VendorAMD, Model: "AMD Radeon RX 7900 XTX"}, igpu}}, NeedsSetup, "no_dda_capable_gpu"},
 		{"pro_virt_off", HostInfo{HyperVCapable: true, HyperVEnabled: true, VirtFirmwareEnabled: false,
 			IOMMUKnown: true, IOMMUActive: true, Adapters: []Adapter{quadro, igpu}}, NeedsSetup, "virtualization_disabled"},
 		{"pro_hyperv_off", HostInfo{HyperVCapable: true, HyperVEnabled: false, VirtFirmwareEnabled: true,
@@ -144,10 +153,13 @@ func TestGeForceDDAPolicyFlip(t *testing.T) {
 		IOMMUKnown: true, IOMMUActive: true,
 		Adapters: []Adapter{{Vendor: VendorNVIDIA, Model: "NVIDIA GeForce RTX 4090", Brand: "GeForce"},
 			{Vendor: VendorIntel, Model: "Intel(R) UHD Graphics", Integrated: true}}}
-	// Default: GeForce is a guided experimental NEEDS_SETUP (not a hard REJECT).
-	if r := Evaluate(h); r.Verdict != NeedsSetup {
-		t.Fatalf("GeForce default must be NEEDS_SETUP, got %s", r.Verdict)
+	// A supported GeForce that isn't assignable yet needs the one-step unlock —
+	// NEEDS_SETUP with the geforce_unlock blocker, never a REJECT or "unsupported".
+	r := Evaluate(h)
+	if r.Verdict != NeedsSetup || !hasBlocker(r, "geforce_unlock") {
+		t.Fatalf("fresh GeForce must be NEEDS_SETUP/geforce_unlock, got %s (%v)", r.Verdict, r.Blockers)
 	}
+	// Policy override marks all GeForce ready up front (post proof-of-passthrough).
 	GeForceDDASupported = true
 	defer func() { GeForceDDASupported = false }()
 	if r := Evaluate(h); r.Verdict != Ready {

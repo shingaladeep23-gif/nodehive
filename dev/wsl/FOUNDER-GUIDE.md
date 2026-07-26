@@ -70,12 +70,18 @@ bash dev/wsl/03-run-controlplane.sh
 bash dev/wsl/04-seed-and-enroll.sh
 ```
 Seeds `gpu.dev0` + the CURRENT image + an admin, creates the dev host, runs the **real
-nodehived** in `NODEHIVE_DEV_NO_PASSTHROUGH=1` mode, and brings the host ONLINE.
+nodehived** in `NODEHIVE_DEV_NO_PASSTHROUGH=1` mode, brings the host ONLINE, and then clears
+the one dev-only quarantine (below) so the scheduler will place onto it.
 
-**VALIDATION:** `PASS: Host ONLINE and placement-eligible`.
+**VALIDATION:** `PASS: Host ONLINE and placement-eligible`, then
+`PASS: attestation quarantine cleared — host is placement-eligible`.
 **Expected dev noise (harmless):** the host shows `preflight_errors` and a base-table drift,
 and may show UNREACHABLE — because real-host isolation (`base.nft`) and real WireGuard are
-**not** loaded in dev. None of it blocks placement. (agent logs: `~/.nodehive-dev/agent.log`.)
+**not** loaded in dev. For the same reason the host fails attestation and the alerter
+(Track S #5) **quarantines** it — correct in production (a host that can't prove isolation
+gets no VMs), so the script waits for that quarantine and clears it once. It stays clear (the
+attestation alert never recovers in dev, so the alerter won't re-fire). None of this blocks
+placement. (agent logs: `~/.nodehive-dev/agent.log`.)
 
 ## Step 5 — Create an instance and SSH in (inside nh-dev) — THE PROOF
 
@@ -122,6 +128,11 @@ real-host concerns. A green run here is **not** GPU-path confidence.
 ## Rollback
 
 - **Re-run a step:** steps 3–5 are idempotent; just run them again.
+- **After a WSL restart (reboot-safe):** just re-run `04` → `05`. Both re-establish the
+  runtime state a restart drops — dummy `wg0` and the libvirt default network — and `04` also
+  reclaims the single dev VM slot (destroys any orphan `nh-*` domain and drops the stale
+  `192.168.122.100` reservation a prior run left), so no manual `virsh`/`ip` fix-ups are
+  needed. (`03` restarts the control plane if it isn't already up.)
 - **Soft reset (keep the distro):** `bash dev/wsl/06-teardown-distro.sh` (stops processes,
   destroys dev VMs, clears nft/wg). Add `--full` to also drop the dev database, then re-run
   from Step 2's tail (`03` → `04` → `05`).

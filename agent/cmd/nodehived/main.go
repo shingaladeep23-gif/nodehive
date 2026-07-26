@@ -7,6 +7,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"log"
 	"os"
@@ -14,7 +15,15 @@ import (
 
 var agentVersion = "dev" // -ldflags "-X main.agentVersion=$(git describe)"
 
-func main() { platformMain() }
+func main() {
+	// `--version` is answered before any platform/service dispatch so the desktop
+	// app (and scripts) can read the engine version without side effects.
+	if len(os.Args) == 2 && (os.Args[1] == "--version" || os.Args[1] == "-version" || os.Args[1] == "version") {
+		fmt.Println(agentVersion)
+		return
+	}
+	platformMain()
+}
 
 // selfSHA256 hashes the agent's own binary (attestation input). Empty string on
 // error: the report then honestly carries no hash rather than a fake one.

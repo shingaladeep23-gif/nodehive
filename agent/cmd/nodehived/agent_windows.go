@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -267,30 +268,25 @@ func serviceVerb(verb string) error {
 
 	switch verb {
 	case "install":
-		exe, err := os.Executable()
+		s, err := ensureInstalled(m)
 		if err != nil {
 			return err
 		}
-		s, err := m.CreateService(svcName, exe, mgr.Config{
-			StartType:   mgr.StartAutomatic,
-			DisplayName: "NodeHive Host Agent",
-			Description: "NodeHive GPU host agent (outbound-only; no inbound listeners).",
-		})
+		s.Close()
+		fmt.Println("service installed (auto-start; start with: nodehived.exe service start)")
+		return nil
+	case "provision":
+		// Idempotent install + start in ONE elevated call — the desktop app's
+		// single-UAC enrollment path (M4A-4). Safe to re-run.
+		s, err := ensureInstalled(m)
 		if err != nil {
 			return err
 		}
 		defer s.Close()
-		if err := s.SetRecoveryActions([]mgr.RecoveryAction{
-			{Type: mgr.ServiceRestart, Delay: 5 * time.Second},
-			{Type: mgr.ServiceRestart, Delay: 30 * time.Second},
-			{Type: mgr.ServiceRestart, Delay: 60 * time.Second},
-		}, 86400); err != nil {
-			return fmt.Errorf("recovery actions: %w", err)
+		if err := s.Start(); err != nil && !strings.Contains(strings.ToLower(err.Error()), "already running") {
+			return fmt.Errorf("start: %w", err)
 		}
-		if err := eventlog.InstallAsEventCreate(svcName, eventlog.Error|eventlog.Warning|eventlog.Info); err != nil {
-			log.Printf("nodehived: eventlog source: %v (continuing)", err)
-		}
-		fmt.Println("service installed (auto-start; start with: nodehived.exe service start)")
+		fmt.Println("service provisioned and started")
 		return nil
 	case "remove":
 		s, err := m.OpenService(svcName)
@@ -320,8 +316,41 @@ func serviceVerb(verb string) error {
 		_, err = s.Control(svc.Stop)
 		return err
 	default:
-		return fmt.Errorf("unknown verb %q (install|remove|start|stop)", verb)
+		return fmt.Errorf("unknown verb %q (install|provision|remove|start|stop)", verb)
 	}
+}
+
+// ensureInstalled opens the existing service or creates it with SCM auto-restart
+// recovery + the eventlog source. Idempotent: safe whether or not the service
+// already exists, so `provision` can be re-run without error.
+func ensureInstalled(m *mgr.Mgr) (*mgr.Service, error) {
+	if s, err := m.OpenService(svcName); err == nil {
+		return s, nil // already installed — reuse it
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	s, err := m.CreateService(svcName, exe, mgr.Config{
+		StartType:   mgr.StartAutomatic,
+		DisplayName: "NodeHive Host Agent",
+		Description: "NodeHive GPU host agent (outbound-only; no inbound listeners).",
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := s.SetRecoveryActions([]mgr.RecoveryAction{
+		{Type: mgr.ServiceRestart, Delay: 5 * time.Second},
+		{Type: mgr.ServiceRestart, Delay: 30 * time.Second},
+		{Type: mgr.ServiceRestart, Delay: 60 * time.Second},
+	}, 86400); err != nil {
+		s.Close()
+		return nil, fmt.Errorf("recovery actions: %w", err)
+	}
+	if err := eventlog.InstallAsEventCreate(svcName, eventlog.Error|eventlog.Warning|eventlog.Info); err != nil {
+		log.Printf("nodehived: eventlog source: %v (continuing)", err)
+	}
+	return s, nil
 }
 
 // setupFileLogging routes the standard logger to a size-capped file under the

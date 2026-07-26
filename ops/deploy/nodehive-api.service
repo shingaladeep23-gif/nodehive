@@ -1,8 +1,8 @@
 [Unit]
 Description=NodeHive control plane (nodehive-api: /v1 + /agent + scheduler + sweepers + healthz)
-After=network-online.target postgresql.service
+# Database is Supabase (managed Postgres, remote) — only the network must be up.
+After=network-online.target
 Wants=network-online.target
-Requires=postgresql.service
 
 [Service]
 Type=simple

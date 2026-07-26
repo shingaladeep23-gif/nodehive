@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+/* NodeHive design tokens (mirrors web/packages/ui theme) so the desktop app
+   feels like the same product as the website. */
+@theme {
+  --color-bg: #0a0a0f;
+  --color-panel: #131320;
+  --color-panel-2: #1a1a2b;
+  --color-line: #26263a;
+  --color-line-strong: #363650;
+  --color-fg: #f4f4f8;
+  --color-muted: #a0a0b4;
+  --color-faint: #6a6a80;
+  --color-accent: #7b5cff;
+  --color-ok: #34d399;
+  --color-warn: #fbbf24;
+  --color-danger: #f87171;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-family:
+    "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+.nh-gradient-text {
+  background: linear-gradient(120deg, #4f8cff, #7b5cff 55%, #29d3e6);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.nh-gradient-bg {
+  background: linear-gradient(120deg, #4f8cff, #7b5cff 55%, #29d3e6);
+}
+
+/* Faint animated aura behind the hero header. */
+.nh-aura {
+  background:
+    radial-gradient(60% 60% at 20% 10%, rgba(79, 140, 255, 0.14), transparent 60%),
+    radial-gradient(50% 50% at 90% 20%, rgba(123, 92, 255, 0.16), transparent 60%);
+}

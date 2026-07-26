@@ -63,6 +63,14 @@ func TestRenderSeedThreeVariablesOnly(t *testing.T) {
 	if strings.Contains(ud, "package_update") || strings.Contains(ud, "packages:") {
 		t.Error("user-data must not update/install packages")
 	}
+	// SSH connect-latency trim: the drop-in must be seeded and reloaded so the
+	// renter's first (and every) SSH connect skips the reverse-DNS + GSSAPI
+	// round-trips.
+	for _, want := range []string{"UseDNS no", "GSSAPIAuthentication no", "/etc/ssh/sshd_config.d/60-nodehive.conf"} {
+		if !strings.Contains(ud, want) {
+			t.Errorf("user-data missing latency trim %q", want)
+		}
+	}
 }
 
 func TestRenderSeedRejectsBadKey(t *testing.T) {

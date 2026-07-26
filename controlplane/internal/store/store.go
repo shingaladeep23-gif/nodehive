@@ -26,7 +26,22 @@ type Store struct {
 }
 
 func Open(ctx context.Context, dsn string) (*Store, error) {
-	pool, err := pgxpool.New(ctx, dsn)
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	// Keep the pool warm. With the API and Postgres on separate network hops (a
+	// Railway deploy, say), a cold connection pays TLS + startup + auth
+	// round-trips on the first query after an idle gap — the dominant
+	// control-plane tail latency. pgx defaults MinConns to 0, so the pool drains
+	// to empty between bursts; a small warm floor, kept topped up by the existing
+	// ~1-minute health check, makes the first request after a lull as fast as one
+	// mid-burst. An operator can still override via the DSN (pool_min_conns=…),
+	// which ParseConfig honours, so we only set the floor when the DSN didn't.
+	if cfg.MinConns == 0 {
+		cfg.MinConns = 2
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}

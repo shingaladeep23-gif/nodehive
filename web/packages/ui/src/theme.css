@@ -1,38 +1,57 @@
-/* NodeHive design tokens — dark-first, terminal-native.
-   Imported after `@import "tailwindcss";` in each app's entry CSS. */
+/* NodeHive design tokens — dark-first, terminal-native, "living hive".
+   Imported after `@import "tailwindcss";` in each app's entry CSS.
+   Token NAMES are stable (all three apps depend on them); values evolve. */
 
 @theme {
-  /* Surfaces */
-  --color-bg: #0a0a0f;
-  --color-panel: #12121a;
-  --color-panel-2: #171722;
-  --color-line: #26263a;
-  --color-line-strong: #34344e;
+  /* ---- Surfaces — FIELD NOTES: 21hrs-on-the-moon near-black, two-color world ---- */
+  --color-bg: #060b0b;            /* 21hrs near-black */
+  --color-bg-2: #03060a;          /* deeper pockets / gradient ends */
+  --color-panel: #0c1011;
+  --color-panel-2: #121618;
+  --color-panel-3: #191d1f;       /* raised surface: menus, popovers */
+  --color-line: #222827;
+  --color-line-strong: #313835;
 
-  /* Text */
-  --color-fg: #ededf2;
-  --color-muted: #8b8b9e;
-  --color-faint: #5c5c70;
+  /* ---- Text — warm cream on near-black (21hrs #FFF3EA, documentary) ---- */
+  --color-fg: #fff3ea;
+  --color-muted: #a7a096;
+  --color-faint: #6b665d;
 
-  /* Accent (gradient from the N logo) */
-  --color-accent: #4f8cff;
-  --color-accent-2: #7b5cff;
-  --color-accent-fg: #ffffff;
+  /* ---- Accent — hive amber: honey, phosphor, windows lit at night.
+         ONE signal color, used surgically; 2/3 exist only for gradient depth ---- */
+  --color-accent: #ffb300;
+  --color-accent-2: #ff7a00;      /* ember (gradient mid) */
+  --color-accent-3: #ffd75e;      /* honeylight (gradient end, sparks) */
+  --color-accent-fg: #1a1200;     /* dark ink ON amber fills — never white-on-amber */
 
-  /* States (carried over from hostapp) */
-  --color-ok: #2ea043;
-  --color-warn: #d29922;
-  --color-danger: #da3633;
-  --color-ok-dim: #12261a;
-  --color-warn-dim: #2a2113;
-  --color-danger-dim: #2b1516;
+  /* ---- States (warn pushed red-ward, clear of the amber signal) ---- */
+  --color-ok: #3fb984;
+  --color-warn: #e0763c;
+  --color-danger: #e5575c;
+  --color-ok-dim: #10241b;
+  --color-warn-dim: #2a1810;
+  --color-danger-dim: #2b1314;
 
-  /* Type */
+  /* ---- Type — editorial serif display + sans body + mono metadata ---- */
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono Variable", ui-monospace, "Cascadia Code", Consolas, monospace;
+  --font-serif: "Fraunces Variable", ui-serif, Georgia, "Times New Roman", serif;
 
-  /* Motion */
+  /* ---- Elevation ---- */
+  --shadow-elev: 0 1px 0 0 color-mix(in srgb, #fff 5%, transparent) inset, 0 14px 34px -16px rgba(0, 0, 0, 0.65);
+  --shadow-pop: 0 24px 60px -24px rgba(0, 0, 0, 0.8);
+  --shadow-glow: 0 0 40px -6px color-mix(in srgb, var(--color-accent) 40%, transparent);
+
+  /* ---- Radii ---- */
+  --radius-xl: 1rem;
+  --radius-2xl: 1.25rem;
+
+  /* ---- Motion ---- */
   --ease-swift: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 140ms;
+  --dur-base: 240ms;
+  --dur-slow: 520ms;
 }
 
 @layer base {
@@ -47,6 +66,7 @@
     font-size: 15px;
     line-height: 1.55;
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
 
   ::selection {
@@ -68,12 +88,38 @@
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
       animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
     }
   }
 }
 
-/* Blueprint dot grid (Vercel-style), keep barely visible */
+/* ---- Keyframes (bundled stylesheet — CSP style-src 'self' safe) ---- */
+@keyframes nh-aurora-drift {
+  0%   { transform: translate3d(-4%, -2%, 0) rotate(0deg) scale(1.1); }
+  50%  { transform: translate3d(4%, 3%, 0) rotate(8deg) scale(1.28); }
+  100% { transform: translate3d(-4%, -2%, 0) rotate(0deg) scale(1.1); }
+}
+
+@keyframes nh-pulse-soft {
+  0%, 100% { opacity: 0.5; }
+  50%      { opacity: 1; }
+}
+
+@keyframes nh-float {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-6px); }
+}
+
+@keyframes nh-shimmer {
+  0%   { background-position: -180% 0; }
+  100% { background-position: 180% 0; }
+}
+
+/* ---- Utilities ---- */
+
+/* Blueprint dot grid (Vercel-style), barely visible */
 @utility nh-grid-bg {
   background-image: radial-gradient(circle, color-mix(in srgb, var(--color-fg) 7%, transparent) 1px, transparent 1px);
   background-size: 24px 24px;
@@ -83,9 +129,9 @@
   mask-image: linear-gradient(to bottom, black 0%, black 60%, transparent 100%);
 }
 
-/* Gradient text for hero headlines / brand moments */
+/* Gradient text for hero headlines / brand moments (3-stop hive) */
 @utility nh-gradient-text {
-  background: linear-gradient(100deg, var(--color-accent), var(--color-accent-2));
+  background: linear-gradient(100deg, var(--color-accent), var(--color-accent-2) 55%, var(--color-accent-3));
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -95,7 +141,80 @@
   background: linear-gradient(120deg, var(--color-accent), var(--color-accent-2));
 }
 
-/* Subtle accent glow for primary CTAs and live states */
+@utility nh-gradient-bg-3 {
+  background: linear-gradient(120deg, var(--color-accent), var(--color-accent-2) 55%, var(--color-accent-3));
+}
+
+/* Accent glow for primary CTAs and live states */
 @utility nh-glow {
   box-shadow: 0 0 24px color-mix(in srgb, var(--color-accent) 25%, transparent);
+}
+
+/* Glassmorphism panel */
+@utility nh-glass {
+  background: color-mix(in srgb, var(--color-panel) 72%, transparent);
+  backdrop-filter: blur(12px) saturate(1.2);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+  border: 1px solid color-mix(in srgb, var(--color-fg) 8%, transparent);
+}
+
+/* Hairline card edge with a subtle top highlight */
+@utility nh-hairline {
+  border: 1px solid var(--color-line);
+  box-shadow: inset 0 1px 0 0 color-mix(in srgb, #fff 6%, transparent);
+}
+
+/* Animated aurora backdrop — put inside a relative, overflow-hidden parent */
+@utility nh-aurora {
+  position: absolute;
+  inset: -30% -10% auto -10%;
+  height: 130%;
+  background:
+    radial-gradient(40% 50% at 20% 30%, color-mix(in srgb, var(--color-accent) 30%, transparent), transparent 70%),
+    radial-gradient(38% 46% at 75% 25%, color-mix(in srgb, var(--color-accent-2) 26%, transparent), transparent 70%),
+    radial-gradient(35% 42% at 55% 68%, color-mix(in srgb, var(--color-accent-3) 18%, transparent), transparent 70%);
+  filter: blur(44px);
+  animation: nh-aurora-drift 22s var(--ease-expo) infinite;
+  pointer-events: none;
+}
+
+/* Subtle film grain (needs img-src data: — all three CSPs allow it) */
+@utility nh-noise {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+}
+
+@utility nh-pulse-soft {
+  animation: nh-pulse-soft 2.6s ease-in-out infinite;
+}
+
+@utility nh-float {
+  animation: nh-float 6s ease-in-out infinite;
+}
+
+/* Skeleton shimmer — a moving highlight over a dim base (loading placeholders) */
+@utility nh-shimmer {
+  background-image: linear-gradient(
+    100deg,
+    transparent 20%,
+    color-mix(in srgb, var(--color-fg) 7%, transparent) 40%,
+    color-mix(in srgb, var(--color-fg) 7%, transparent) 60%,
+    transparent 80%
+  );
+  background-size: 200% 100%;
+  animation: nh-shimmer 1.5s linear infinite;
+}
+
+/* Conic "live" ring sweep — for active/running accents (used sparingly) */
+@utility nh-ring-sweep {
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    color-mix(in srgb, var(--color-accent) 60%, transparent) 90deg,
+    transparent 180deg
+  );
+  animation: nh-spin 3.2s linear infinite;
+}
+
+@keyframes nh-spin {
+  to { transform: rotate(360deg); }
 }

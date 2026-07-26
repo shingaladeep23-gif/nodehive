@@ -3,9 +3,9 @@ import { cn } from "../cn";
 /** Fixed color semantics across all surfaces:
  *  green = running/ok, amber = transitional/needs-attention, red = failed/blocked, gray = terminal/idle. */
 const STATE_STYLES: Record<string, string> = {
-  ok: "bg-ok-dim text-green-400 border-ok/40",
-  warn: "bg-warn-dim text-amber-400 border-warn/40",
-  danger: "bg-danger-dim text-red-400 border-danger/40",
+  ok: "bg-ok-dim text-ok border-ok/40",
+  warn: "bg-warn-dim text-warn border-warn/40",
+  danger: "bg-danger-dim text-danger border-danger/40",
   neutral: "bg-panel-2 text-muted border-line",
   accent: "bg-accent/10 text-accent border-accent/40",
 };

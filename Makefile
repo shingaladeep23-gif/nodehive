@@ -1,7 +1,7 @@
 # NodeHive Sprint-1 tooling. Windows local dev: use demo.ps1 instead of `make demo`.
 GO ?= go
 
-.PHONY: build test te0 golive demo fmt vet hostapp
+.PHONY: build test te0 golive demo fmt vet hostapp nodehived-win hostcheck-win engine-win
 
 build:
 	$(GO) build ./...
@@ -16,6 +16,19 @@ hostapp:
 		-o bin/nodehive-hostapp.exe ./agent/cmd/nodehive-hostapp
 	cd bin && sha256sum nodehive-hostapp.exe > nodehive-hostapp.exe.sha256
 	@echo "published checksum:" && cat bin/nodehive-hostapp.exe.sha256
+
+# Windows engine binaries the desktop app (desktop/nodehive-host) bundles. The
+# app's `npm run build:engine` does the same; these are the make-native aliases.
+nodehived-win:
+	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags "-s -w" \
+		-o bin/nodehived.exe ./agent/cmd/nodehived
+
+hostcheck-win:
+	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 $(GO) build -trimpath -ldflags "-s -w" \
+		-o bin/nodehive-hostcheck.exe ./agent/cmd/nodehive-hostcheck
+
+engine-win: nodehived-win hostcheck-win
+	@echo "engine built: bin/nodehived.exe + bin/nodehive-hostcheck.exe"
 
 fmt:
 	gofmt -l .

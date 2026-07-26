@@ -19,6 +19,7 @@ func Collect(ctx context.Context) (HostInfo, error) {
 	kv, videoNames, assignState, assignPaths := runHostQuery(ctx)
 
 	h.Edition, h.HyperVCapable = classifyEdition(kv["CAPTION"])
+	h.MachineID = strings.ToUpper(strings.TrimSpace(kv["MACHINEID"]))
 	h.VirtFirmwareEnabled = strings.EqualFold(kv["VIRT"], "true")
 	h.HyperVEnabled = strings.EqualFold(kv["HYPERV"], "enabled")
 
@@ -40,6 +41,8 @@ func Collect(ctx context.Context) (HostInfo, error) {
 const hostQueryScript = `
 $os = (Get-CimInstance Win32_OperatingSystem).Caption
 "CAPTION=$os"
+$uuid = (Get-CimInstance Win32_ComputerSystemProduct).UUID
+"MACHINEID=$uuid"
 $virt = (Get-CimInstance Win32_Processor | Select-Object -First 1).VirtualizationFirmwareEnabled
 "VIRT=$virt"
 try { $hv = (Get-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V -ErrorAction Stop).State } catch { $hv = 'Unknown' }

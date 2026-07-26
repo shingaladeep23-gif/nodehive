@@ -1,14 +1,17 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { RotateCcw, Trash2 } from "lucide-react";
+import { Activity, ArrowDownUp, Clock, RotateCcw, Trash2 } from "lucide-react";
 import {
+  AnimatedNumber,
   Banner,
   Button,
   Card,
   CardBody,
   CardHeader,
   CodeBlock,
+  Sparkline,
   Spinner,
+  Stat,
   StatePill,
   Stepper,
   Table,
@@ -53,6 +56,15 @@ export function InstanceDetailPage() {
   const displayName = inst.name || shortID(inst.id);
   const transitional = inst.state in STEP_INDEX && inst.state !== "RUNNING";
 
+  // Real connection telemetry, all metadata-only (never session contents).
+  const sess = sessions?.sessions ?? [];
+  const totalIn = sess.reduce((a, s) => a + s.bytes_in, 0);
+  const totalOut = sess.reduce((a, s) => a + s.bytes_out, 0);
+  const activeSessions = sess.filter((s) => s.active).length;
+  const durationTrend = [...sess]
+    .sort((a, b) => a.started_at.localeCompare(b.started_at))
+    .map((s) => s.duration_seconds);
+
   async function reboot() {
     setActionErr("");
     try {
@@ -83,6 +95,7 @@ export function InstanceDetailPage() {
   return (
     <>
       <PageHeader
+        eyebrow="Compute"
         title={
           <span className="flex items-center gap-3">
             {displayName}
@@ -186,10 +199,47 @@ export function InstanceDetailPage() {
         </Card>
 
         {sessions && sessions.sessions.length > 0 && (
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Stat
+              icon={<Clock />}
+              tone="accent"
+              label="Total connected"
+              value={duration(sessions.total_connected_seconds)}
+              sub={`${sess.length} session${sess.length === 1 ? "" : "s"} on record`}
+            />
+            <Stat
+              icon={<ArrowDownUp />}
+              label="Data in / out"
+              value={
+                <span>
+                  {bytes(totalIn)} <span className="text-faint">/</span> {bytes(totalOut)}
+                </span>
+              }
+              sub="metadata only, never contents"
+            />
+            <Stat
+              icon={<Activity />}
+              tone={activeSessions > 0 ? "ok" : "default"}
+              label="Active now"
+              value={<AnimatedNumber value={activeSessions} />}
+              sub={activeSessions > 0 ? "live connection" : "no live connection"}
+            />
+          </div>
+        )}
+
+        {sessions && sessions.sessions.length > 0 && (
           <Card>
             <CardHeader
               title="Connection sessions"
-              subtitle={`Total connected: ${duration(sessions.total_connected_seconds)}. Metadata only — session contents are never visible to us.`}
+              subtitle="Metadata only — session contents are never visible to us."
+              actions={
+                durationTrend.length >= 2 && (
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[11px] text-faint">session length</span>
+                    <Sparkline data={durationTrend} tone="accent" ariaLabel="Length of each connection session over time" />
+                  </div>
+                )
+              }
             />
             <CardBody className="p-0">
               <Table className="border-0">
@@ -230,7 +280,7 @@ export function InstanceDetailPage() {
         expected={displayName}
         description={
           <>
-            Deleting destroys the disk <strong className="text-red-300">immediately and permanently</strong>.
+            Deleting destroys the disk <strong className="text-danger">immediately and permanently</strong>.
             There are no backups and no undo. Billing stops when deletion completes.
           </>
         }

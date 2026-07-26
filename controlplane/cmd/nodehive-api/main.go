@@ -88,10 +88,12 @@ func main() {
 	alrt := alerter.New(st, mail, 60*time.Second, env("NH_HEALTHCHECK_URL", ""))
 	go alrt.Run(ctx)
 
+	authRate, _ := strconv.Atoi(env("NH_AUTH_RATE_PER_MIN", "0"))
 	h := server.New(server.Config{
-		GatewayHost:  env("NH_GATEWAY_HOST", "gw.nodehive.io"),
-		BaseURL:      env("NH_BASE_URL", "http://localhost:8080"),
-		CookieSecure: env("NH_COOKIE_SECURE", "false") == "true",
+		GatewayHost:    env("NH_GATEWAY_HOST", "gw.nodehive.io"),
+		BaseURL:        env("NH_BASE_URL", "http://localhost:8080"),
+		CookieSecure:   env("NH_COOKIE_SECURE", "false") == "true",
+		AuthRatePerMin: authRate,
 	}, st, mail, sched)
 
 	addr := env("NH_ADDR", ":8080")

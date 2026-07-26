@@ -1,3 +1,8 @@
+> **ARCHIVED — superseded by [`design/PRD_V2.md`](../PRD_V2.md).** This is the original
+> v1 product requirements document, kept for historical reference only. It predates the
+> current product definition (a two-sided consumer GPU marketplace) and the frozen
+> architecture, so do not cite it as authoritative — see `design/PRD_V2.md` instead.
+
 # Product Requirements Document: Decentralized GPU IaaS Platform
 
 ## 1. Introduction

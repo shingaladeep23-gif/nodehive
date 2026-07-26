@@ -42,9 +42,9 @@ func enableHyperV(ctx context.Context) error {
 	return nil
 }
 
-// applyGeForceUnlock writes the RmGpuVmMode value that lets a consumer GeForce
-// GPU initialize under DDA. This is the experimental unlock; the CREATE
-// pipeline surfaces Code 43 honestly if the card still refuses.
+// applyGeForceUnlock writes the standard RmGpuVmMode value that lets a supported
+// consumer GeForce GPU initialize under DDA. The CREATE pipeline still surfaces
+// Code 43 honestly in the rare case a specific card refuses.
 func applyGeForceUnlock(ctx context.Context) error {
 	ps := `New-Item -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' -Force | Out-Null;
 	Set-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' -Name 'RmGpuVmMode' -Type DWord -Value 1`

@@ -52,6 +52,7 @@ export function SSHKeysPage() {
   return (
     <>
       <PageHeader
+        eyebrow="Access"
         title="SSH keys"
         subtitle="Injected into new instances at first boot. Max 5 per account; deleting a key never touches running instances."
         actions={
@@ -159,6 +160,7 @@ export function APIKeysPage() {
   return (
     <>
       <PageHeader
+        eyebrow="Access"
         title="API keys"
         subtitle="Bearer tokens for curl and scripts. Shown once at creation — store them safely."
       />

@@ -18,6 +18,11 @@ func TestWireGuardPeersDeterministicAnd32(t *testing.T) {
 	if got[1][5] != "10.77.0.3/32" {
 		t.Fatalf("peer must be locked to its own /32: %v", got[1])
 	}
+	// persistent-keepalive must ride on every peer so the tunnel (and the NAT
+	// mapping in front of it) stays warm for the first byte after an idle gap.
+	if got[0][6] != "persistent-keepalive" || got[0][7] != "25" {
+		t.Fatalf("peer 0 missing persistent-keepalive: %v", got[0])
+	}
 }
 
 func TestNftRulesetDNAT(t *testing.T) {
@@ -33,6 +38,14 @@ func TestNftRulesetDNAT(t *testing.T) {
 	}
 	if !strings.Contains(rs, `oifname "wg0" masquerade`) {
 		t.Fatal("missing masquerade out the WG iface")
+	}
+	// The MSS clamp (and the forward base chain that carries it) is what keeps
+	// tunnelled TCP from fragmenting/stalling on the ~1420 WireGuard MTU.
+	if !strings.Contains(rs, "tcp flags syn tcp option maxseg size set rt mtu") {
+		t.Fatal("missing MSS clamp — tunnelled TCP will fragment/stall")
+	}
+	if !strings.Contains(rs, "type filter hook forward priority filter - 1") {
+		t.Fatal("missing forward chain that carries the MSS clamp")
 	}
 }
 

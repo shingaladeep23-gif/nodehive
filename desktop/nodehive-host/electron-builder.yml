@@ -1,0 +1,99 @@
+# electron-builder configuration for NodeHive Host (Windows).
+#
+# WHY THE PUBLISHER FIELDS MATTER
+# --------------------------------
+# `productName` + `win.publisherName` + the version metadata below are what make
+# Windows show "NodeHive" instead of a blank/"Unknown" publisher in the app's
+# Properties and in installer dialogs. They fix the *name*.
+#
+# They do NOT, on their own, remove the SmartScreen "Windows protected your PC"
+# prompt — only an Authenticode signature from a certificate tied to a verified
+# legal entity does that (see `win.signtoolOptions` / env below and README.md).
+# Until a real cert is wired in, builds are produced UNSIGNED and we ship an
+# SHA-256 sidecar so users can verify the download. That is the honest ceiling.
+
+appId: io.nodehive.host
+productName: NodeHive Host
+copyright: Copyright © 2026 NodeHive
+
+directories:
+  output: release
+  buildResources: build
+
+# The compiled Electron main/preload (tsc -> dist-electron) + the built renderer
+# (vite -> dist) + the bundled privileged Go engine (resources/).
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - build/icon.ico
+  - package.json
+
+# The proven Go agent is the privileged datapath engine. It is bundled verbatim
+# and unpacked next to the app so the main process can spawn it. Populate
+# resources/nodehive-agent.exe from `make agent` before `npm run dist`.
+extraResources:
+  - from: resources/
+    to: engine/
+    filter:
+      - "**/*"
+
+win:
+  # Names the publisher in Explorer/installer UI. When a cert is present this is
+  # overridden by the CN on the certificate; keep it consistent with that CN.
+  publisherName: NodeHive
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+  # --- Code signing (opt-in via environment) --------------------------------
+  # electron-builder auto-detects these env vars and signs when present:
+  #   CSC_LINK            path/URL to your .pfx (OV/EV) OR base64 of it
+  #   CSC_KEY_PASSWORD    the .pfx password
+  # For Azure Trusted Signing (no physical token, modern EV-equivalent) set
+  # instead: AZURE_TENANT_ID / AZURE_CLIENT_ID / AZURE_CLIENT_SECRET and the
+  # azureSignOptions block below. Leave all unset for an unsigned dev build.
+  signtoolOptions:
+    signingHashAlgorithms:
+      - sha256
+    # RFC-3161 timestamp so signatures stay valid after the cert expires.
+    rfc3161TimeStampServer: http://timestamp.digicert.com
+
+# Uncomment and fill to use Azure Trusted Signing instead of a .pfx:
+# azureSignOptions:
+#   publisherName: NodeHive
+#   endpoint: https://eus.codesigning.azure.net
+#   certificateProfileName: nodehive
+#   codeSigningAccountName: nodehive-signing
+
+nsis:
+  oneClick: false
+  # Per-machine (elevated) install: correct for something that registers a
+  # LocalSystem service, and it lets customInstall (installer.nsh) pre-create
+  # %ProgramData%\NodeHive with a user-writable ACL so enrollment writes
+  # agent.yaml without its own UAC prompt.
+  perMachine: true
+  allowToChangeInstallationDirectory: true
+  allowElevation: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: NodeHive Host
+  uninstallDisplayName: NodeHive Host
+  # deleteAppDataOnUninstall stays false so a reinstall keeps the host's
+  # enrollment + payout settings.
+  deleteAppDataOnUninstall: false
+  artifactName: NodeHive-Host-Setup-${arch}.${ext}
+
+# --- Auto-update + publish target ------------------------------------------
+# Installers + latest.yml are published to Cloudflare R2, which is S3-compatible.
+# electron-updater reads the same generic URL at runtime. Set for `--publish`:
+#   AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY  (an R2 API token)
+# The bucket must be reachable at https://releases.nodehive.io/host/latest/.
+publish:
+  - provider: s3
+    endpoint: https://<ACCOUNT_ID>.r2.cloudflarestorage.com
+    bucket: nodehive-releases
+    region: auto
+    path: /host/latest
+    # Public download/update URL fronting the bucket (custom domain on R2):
+    # electron-updater fetches latest.yml + the .exe from here.

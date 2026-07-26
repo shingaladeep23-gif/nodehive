@@ -5,53 +5,68 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pricing — NodeHive</title>
 <meta name="description" content="One GPU class, one price. Whole RTX 4090 instances, billed only for reachable hours.">
+<meta name="theme-color" content="#050505">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
-  <script type="module" crossorigin src="/assets/main-Dh6P01E2.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/main-rOTNxYNL.css">
+  <script type="module" crossorigin src="/assets/main-DX-hmMuh.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/main-DDbGu26s.css">
 </head>
 <body>
 
-<header class="sticky top-0 z-40 border-b border-line/60 bg-bg/80 backdrop-blur-md">
-  <nav class="mx-auto flex h-14 max-w-6xl items-center justify-between px-6" aria-label="Main">
+<header class="sticky top-0 z-50 border-b border-line/60 bg-bg/70 backdrop-blur-xl">
+  <nav class="mx-auto flex h-16 max-w-6xl items-center justify-between px-6" aria-label="Main">
     <a href="/" class="flex items-center gap-2.5" aria-label="NodeHive home">
-      <svg viewBox="0 0 32 32" class="size-7" aria-hidden="true"><defs><linearGradient id="lg1" x1="4" y1="2" x2="28" y2="30" gradientUnits="userSpaceOnUse"><stop stop-color="#4f8cff"/><stop offset="1" stop-color="#7b5cff"/></linearGradient></defs><polygon points="16,2 28,9 28,23 16,30 4,23 4,9" fill="url(#lg1)"/><polygon points="16,8 22,11.5 22,20.5 16,24 10,20.5 10,11.5" fill="#0a0a0f" opacity="0.85"/><polygon points="16,12 18.5,13.5 18.5,18.5 16,20 13.5,18.5 13.5,13.5" fill="#fff" opacity="0.9"/></svg>
+      <svg viewBox="0 0 32 32" class="size-7" aria-hidden="true"><defs><linearGradient id="lg1" x1="4" y1="2" x2="28" y2="30" gradientUnits="userSpaceOnUse"><stop stop-color="#ffd75e"/><stop offset=".55" stop-color="#ffb300"/><stop offset="1" stop-color="#ff7a00"/></linearGradient></defs><polygon points="16,2 28,9 28,23 16,30 4,23 4,9" fill="url(#lg1)"/><polygon points="16,8 22,11.5 22,20.5 16,24 10,20.5 10,11.5" fill="#050505" opacity="0.85"/><polygon points="16,12 18.5,13.5 18.5,18.5 16,20 13.5,18.5 13.5,13.5" fill="#fff" opacity="0.9"/></svg>
       <span class="font-mono text-[15px] font-semibold tracking-tight">Node<span class="nh-gradient-text">Hive</span></span>
     </a>
     <div class="flex items-center gap-1">
       <a class="nav-link max-sm:hidden" href="/pricing/">Pricing</a>
       <a class="nav-link max-sm:hidden" href="https://docs.nodehive.io/">Docs</a>
       <a class="nav-link max-sm:hidden" href="/hosts/">Hosts</a>
-      <a class="btn-secondary ml-2 !px-4 !py-1.5 !text-sm" href="https://api.nodehive.io/signin">Sign in</a>
+      <a class="nav-link max-sm:hidden" href="/start-hosting/">Start Hosting</a>
+      <a class="nav-signin ml-2 max-sm:hidden" href="https://api.nodehive.io/signin">Sign in</a>
+      <button type="button" id="nav-toggle" class="nav-burger" aria-label="Menu" aria-expanded="false" aria-controls="nav-menu">
+        <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
     </div>
   </nav>
+  <div id="nav-menu" class="hidden border-t border-line/60 bg-bg/95 px-6 py-3 sm:hidden">
+    <a class="nav-link block" href="/pricing/">Pricing</a>
+    <a class="nav-link block" href="https://docs.nodehive.io/">Docs</a>
+    <a class="nav-link block" href="/hosts/">Hosts</a>
+    <a class="nav-link block" href="/start-hosting/">Start Hosting</a>
+    <a class="nav-link block" href="https://api.nodehive.io/signin">Sign in</a>
+  </div>
 </header>
 
-<main class="nh-grid-bg nh-grid-fade">
-  <div class="mx-auto max-w-3xl px-6 pb-24 pt-16">
+<main class="relative isolate overflow-hidden">
+  <div class="hero-aura pointer-events-none absolute inset-x-0 top-0 -z-10 h-[520px]" aria-hidden="true"></div>
+  <div class="nh-grid-bg nh-grid-fade pointer-events-none absolute inset-x-0 top-0 -z-10 h-[520px]" aria-hidden="true"></div>
 
-    <span class="section-label">// pricing</span>
-    <h1 class="text-4xl font-semibold tracking-tight">One class. <span class="nh-gradient-text">One price.</span></h1>
-    <p class="mt-4 text-[17px] leading-relaxed text-muted">One class at launch. No card at signup, no minimums, no reserved anything. You pay for hours your instance exists and is reachable — nothing else.</p>
+  <div class="mx-auto max-w-3xl px-6 pb-28 pt-20">
 
-    <div class="relative mt-10 overflow-hidden rounded-xl border border-accent/40 bg-panel p-8" data-reveal>
-      <div class="nh-gradient-bg absolute inset-x-0 top-0 h-0.5" aria-hidden="true"></div>
-      <h3 class="font-mono text-xl font-semibold">RTX 4090 · 24 GB VRAM</h3>
+    <span class="section-label" data-reveal>pricing</span>
+    <h1 class="text-balance font-serif text-4xl font-semibold tracking-tight sm:text-6xl" data-reveal>One class. <span class="nh-gradient-text">One price.</span></h1>
+    <p class="mt-5 text-pretty text-[17px] leading-relaxed text-muted" data-reveal>One class at launch. No card at signup, no minimums, no reserved anything. You pay for hours your instance exists and is reachable — nothing else.</p>
+
+    <div class="card relative mt-12 overflow-hidden !border-accent/40 !bg-panel !p-8" data-reveal>
+      <div class="edge-top absolute inset-x-0 top-0 h-0.5" aria-hidden="true"></div>
+      <h3 class="font-mono text-xl font-semibold text-fg">RTX 4090 · 24 GB VRAM</h3>
       <p class="prose-muted mt-2 text-sm text-muted">28 vCPU / 48 GB RAM / 500 GB NVMe disk<br><span class="text-faint">instance type <code>rtx4090.1x</code></span></p>
       <!-- gated: B1 -->
-      <p class="mt-6"><span class="font-mono text-4xl font-semibold tracking-tight">$0.60<span class="text-lg text-muted"> / hour</span></span><br><span class="text-sm text-muted">billed for hours your instance is reachable. Unreachable hours are credited on your weekly statement.</span></p>
+      <p class="mt-6"><span class="font-mono text-4xl font-semibold tracking-tight text-fg">$0.60<span class="text-lg text-muted"> / hour</span></span><br><span class="text-sm text-muted">billed for hours your instance is reachable. Unreachable hours are credited on your weekly statement.</span></p>
       <p class="mt-4 text-sm text-muted">No card at signup. Weekly invoice by email. New accounts start with a 1-instance limit — email us to raise it.</p>
       <p class="prose-muted mt-6 flex flex-wrap items-center gap-3 text-sm text-muted"><a class="btn-primary !no-underline" href="https://api.nodehive.io/signup">Create instance</a> Sold out? <a href="mailto:hello@nodehive.io">hello@nodehive.io</a> for the waitlist.</p>
     </div>
 
-    <h2 class="mt-16 section-title">Billing, in plain words</h2>
-    <ul class="mt-6 space-y-3">
-      <li class="flex gap-3 text-[15px] leading-relaxed text-muted"><span class="mt-2 size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true"></span><span>The meter runs while your instance exists — from create to delete. Reboot doesn't stop it (the GPU stays yours).</span></li>
-      <li class="flex gap-3 text-[15px] leading-relaxed text-muted"><span class="mt-2 size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true"></span><span>Hours where your instance is unreachable because the host is down are credited on your weekly statement.</span></li>
-      <li class="flex gap-3 text-[15px] leading-relaxed text-muted"><span class="mt-2 size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true"></span><span>We email a weekly statement with a payment link. No card is stored before you choose to pay one.</span></li>
-      <li class="flex gap-3 text-[15px] leading-relaxed text-muted"><span class="mt-2 size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true"></span><span>To stop paying, delete the instance. Deleting destroys its disk — there is no stopped-but-kept state.</span></li>
+    <h2 class="section-title mt-16" data-reveal>Billing, in plain words</h2>
+    <ul class="reveal-stagger mt-6 space-y-3">
+      <li class="flex gap-3 text-[15px] leading-relaxed text-muted" data-reveal><span class="mt-2 size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true"></span><span>The meter runs while your instance exists — from create to delete. Reboot doesn't stop it (the GPU stays yours).</span></li>
+      <li class="flex gap-3 text-[15px] leading-relaxed text-muted" data-reveal><span class="mt-2 size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true"></span><span>Hours where your instance is unreachable because the host is down are credited on your weekly statement.</span></li>
+      <li class="flex gap-3 text-[15px] leading-relaxed text-muted" data-reveal><span class="mt-2 size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true"></span><span>We email a weekly statement with a payment link. No card is stored before you choose to pay one.</span></li>
+      <li class="flex gap-3 text-[15px] leading-relaxed text-muted" data-reveal><span class="mt-2 size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true"></span><span>To stop paying, delete the instance. Deleting destroys its disk — there is no stopped-but-kept state.</span></li>
     </ul>
 
-    <div class="mt-12 rounded-xl border border-line bg-panel px-6 py-5 text-[15px] leading-relaxed text-muted" data-reveal>
+    <div class="card mt-12 !p-6 text-[15px] leading-relaxed text-muted" data-reveal>
       <!-- source: interruption-semantics design/deliverables/landing-page.md -->
       <!-- copy-ok:locked-interruption -->
       <p><strong class="font-mono text-fg">What "Standard tier" means.</strong> Your instance runs on a curated, identity-verified third-party machine — not a datacenter. A skilled host could inspect a running VM; do not run data you cannot tolerate exposed. Hosts commit to 24 hours' notice before planned maintenance; we email you and you should save your work. Unplanned interruptions (power, ISP, hardware) can and will occasionally happen — interrupted hours are credited, lost work is not recoverable. Instance disks have no backups and no durability guarantee. Treat every instance as ephemeral: keep code in git, push artifacts to object storage you control.</p>
@@ -69,8 +84,8 @@
 </main>
 
 <footer class="border-t border-line/60">
-  <div class="prose-muted mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-8 text-sm text-muted">
-    <span class="flex items-center gap-2 font-mono"><svg viewBox="0 0 32 32" class="size-5" aria-hidden="true"><polygon points="16,2 28,9 28,23 16,30 4,23 4,9" fill="#26263a"/><polygon points="16,8 22,11.5 22,20.5 16,24 10,20.5 10,11.5" fill="#8b8b9e"/></svg> NodeHive</span>
+  <div class="prose-muted mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-10 text-sm text-muted">
+    <span class="flex items-center gap-2 font-mono"><svg viewBox="0 0 32 32" class="size-5" aria-hidden="true"><polygon points="16,2 28,9 28,23 16,30 4,23 4,9" fill="#31312e"/><polygon points="16,8 22,11.5 22,20.5 16,24 10,20.5 10,11.5" fill="#a8a49a"/></svg> NodeHive</span>
     <p><a href="/">nodehive.io</a> · <a href="https://docs.nodehive.io/">docs</a> · <a href="/terms/">terms</a> · <a href="/hosts/">hosts</a> · <a href="mailto:hello@nodehive.io">hello@nodehive.io</a></p>
   </div>
 </footer>
