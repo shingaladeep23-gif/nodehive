@@ -8,6 +8,16 @@ export type { SwarmFieldProps } from "./SwarmField";
 export { createSwarm } from "./swarm";
 export type { SwarmOptions } from "./swarm";
 
+// GPU shader field (WebGL2, CSP-safe). Primary signature surface; swarm is the fallback.
+export { GLField } from "./components/GLField";
+export type { GLFieldProps } from "./components/GLField";
+export { createGLField } from "./gl/glField";
+export type {
+  GLFieldOptions,
+  GLFieldKind,
+  GLFieldHandle,
+} from "./gl/glField";
+
 // Actions.
 export { Button } from "./components/Button";
 export type { ButtonProps } from "./components/Button";

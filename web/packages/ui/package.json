@@ -7,7 +7,8 @@
     ".": "./src/index.ts",
     "./theme.css": "./src/theme.css",
     "./fonts": "./src/fonts.ts",
-    "./swarm": "./src/swarm.ts"
+    "./swarm": "./src/swarm.ts",
+    "./gl": "./src/gl/glField.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.5",

@@ -319,3 +319,66 @@
   width: 100%;
   height: 100%;
 }
+
+/* Canvas sizing class for the WebGL2 GLField (drawing-buffer set via width/height attrs). */
+@utility nh-gl-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* =========================================================================
+   Scroll-driven motion (native, compositor, 0 KB JS) — see nh-scroll-motion.
+   Authored CSS only: satisfies style-src 'self'. Wrapped in reduced-motion +
+   @supports so nothing moves until motion is both supported AND accepted; the
+   JS Reveal component (.reveal/.is-revealed above) is the @supports-not fallback.
+   ========================================================================= */
+@keyframes nh-reveal-up {
+  from { opacity: 0; transform: translateY(16px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes nh-weight-in {
+  from { font-variation-settings: "wght" 320; letter-spacing: 0.03em; opacity: 0.55; }
+  to   { font-variation-settings: "wght" 560; letter-spacing: -0.02em; opacity: 1; }
+}
+@keyframes nh-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes nh-dot-active { 50% { opacity: 1; transform: scale(1); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .nh-reveal {
+      animation: nh-reveal-up linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 32%;
+    }
+    /* Stagger via per-child animation-range offsets (animation-delay takes <time>,
+       which is meaningless on a scroll timeline). */
+    .nh-stagger > * {
+      animation: nh-reveal-up linear both;
+      animation-timeline: view();
+    }
+    .nh-stagger > :nth-child(1) { animation-range: entry 0%  entry 30%; }
+    .nh-stagger > :nth-child(2) { animation-range: entry 5%  entry 35%; }
+    .nh-stagger > :nth-child(3) { animation-range: entry 10% entry 40%; }
+    .nh-stagger > :nth-child(4) { animation-range: entry 15% entry 45%; }
+    .nh-stagger > :nth-child(5) { animation-range: entry 20% entry 50%; }
+    .nh-stagger > :nth-child(6) { animation-range: entry 25% entry 55%; }
+    .nh-stagger > :nth-child(7) { animation-range: entry 30% entry 60%; }
+    .nh-stagger > :nth-child(8) { animation-range: entry 35% entry 65%; }
+
+    /* Variable-weight kinetic headline entrance. */
+    .nh-kinetic {
+      animation: nh-weight-in linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 22%;
+    }
+
+    /* Page reading-progress bar (scaleX driven by root scroll). */
+    .nh-progress {
+      transform-origin: left center;
+      transform: scaleX(0);
+      animation: nh-grow linear both;
+      animation-timeline: scroll(root block);
+    }
+  }
+}
