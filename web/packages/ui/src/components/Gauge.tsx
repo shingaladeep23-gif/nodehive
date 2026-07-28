@@ -1,50 +1,76 @@
-import type { ReactNode } from "react";
+import { type ReactNode } from "react";
 import { cn } from "../cn";
 
-type Tone = "accent" | "ok" | "warn" | "danger";
+export interface GaugeProps {
+  // 0..1 fill fraction.
+  value: number;
+  size?: number;
+  strokeWidth?: number;
+  label?: ReactNode;
+  tone?: "amber" | "graphite";
+  className?: string;
+}
 
-const FILL: Record<Tone, string> = {
-  accent: "nh-gradient-bg-3",
-  ok: "bg-ok",
-  warn: "bg-warn",
-  danger: "bg-danger",
-};
-
-/**
- * Slim horizontal meter with an optional label row. The fill width is a computed
- * percentage set through the `style` prop (CSSOM — CSP-safe). Used for spend-cap
- * consumption, credit runway, availability, and VRAM.
- */
+// SVG arc gauge (270deg sweep). Fill via stroke-dasharray geometry, no inline style.
 export function Gauge({
   value,
-  max,
+  size = 120,
+  strokeWidth = 10,
   label,
-  caption,
-  tone = "accent",
+  tone = "amber",
   className,
-}: {
-  value: number;
-  max: number;
-  label?: ReactNode;
-  caption?: ReactNode;
-  tone?: Tone;
-  className?: string;
-}) {
-  const pct = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0;
+}: GaugeProps) {
+  const v = Math.max(0, Math.min(1, value));
+  const r = (size - strokeWidth) / 2;
+  const cx = size / 2;
+  const cy = size / 2;
+  const sweep = 270; // degrees of the visible arc
+  const startAngle = 135; // begins bottom-left, opens at bottom
+
+  const polar = (angleDeg: number) => {
+    const a = ((angleDeg - 90) * Math.PI) / 180;
+    return [cx + r * Math.cos(a), cy + r * Math.sin(a)] as const;
+  };
+
+  const [sx, sy] = polar(startAngle);
+  const [ex, ey] = polar(startAngle + sweep);
+  const largeArc = sweep > 180 ? 1 : 0;
+  const track = `M ${sx.toFixed(2)} ${sy.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${ex.toFixed(2)} ${ey.toFixed(2)}`;
+
+  const arcLen = (sweep / 360) * (2 * Math.PI * r);
+  const stroke = tone === "amber" ? "var(--color-amber)" : "var(--color-ink)";
+
   return (
-    <div className={className}>
-      {(label || caption) && (
-        <div className="mb-1.5 flex items-baseline justify-between gap-3">
-          {label && <span className="text-[13px] text-muted">{label}</span>}
-          {caption && <span className="font-mono text-[12px] text-faint">{caption}</span>}
+    <div
+      className={cn("relative inline-flex items-center justify-center", className)}
+    >
+      <svg
+        width={size}
+        height={size}
+        viewBox={`0 0 ${size} ${size}`}
+        aria-hidden="true"
+      >
+        <path
+          d={track}
+          fill="none"
+          stroke="var(--color-line-strong)"
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+        />
+        <path
+          d={track}
+          fill="none"
+          stroke={stroke}
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeDasharray={`${(arcLen * v).toFixed(2)} ${arcLen.toFixed(2)}`}
+        />
+      </svg>
+      {label != null && (
+        <div className="absolute inset-0 flex items-center justify-center">
+          <span className="tnum text-h2 font-medium text-ink">{label}</span>
         </div>
       )}
-      <div className="h-2 overflow-hidden rounded-full bg-panel-2">
-        <div
-          className={cn("h-full rounded-full transition-[width] duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]", FILL[tone])}
-          style={{ width: `${pct}%` }}
-        />
-      </div>
     </div>
   );
 }

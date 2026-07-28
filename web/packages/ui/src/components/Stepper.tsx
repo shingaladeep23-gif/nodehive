@@ -1,50 +1,66 @@
+import { type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { cn } from "../cn";
 
-/** Provisioning stepper: past = check, current = pulsing accent, future = dim. */
-export function Stepper({
-  steps,
-  current,
-  failed,
-  className,
-}: {
-  steps: string[];
+export interface Step {
+  label: ReactNode;
+  description?: ReactNode;
+}
+
+export interface StepperProps {
+  steps: Step[];
+  // Zero-based index of the current (active) step.
   current: number;
-  failed?: boolean;
   className?: string;
-}) {
+}
+
+// Numbered vertical steps. Completed = amber check, active = amber ring, ahead = faint.
+export function Stepper({ steps, current, className }: StepperProps) {
   return (
-    <ol className={cn("flex flex-wrap items-center gap-y-2", className)}>
+    <ol className={cn("flex flex-col", className)}>
       {steps.map((step, i) => {
         const done = i < current;
         const active = i === current;
+        const last = i === steps.length - 1;
         return (
-          <li key={step} className="flex items-center">
-            <span
-              className={cn(
-                "flex size-6 items-center justify-center rounded-full border font-mono text-[11px]",
-                done && "border-ok/50 bg-ok-dim text-ok",
-                active && !failed && "border-accent bg-accent/10 text-accent",
-                active && failed && "border-danger bg-danger-dim text-danger",
-                !done && !active && "border-line bg-panel-2 text-faint",
+          <li key={i} className="flex gap-4">
+            <div className="flex flex-col items-center">
+              <span
+                className={cn(
+                  "tnum inline-flex size-8 shrink-0 items-center justify-center rounded-pill border text-small font-medium",
+                  done && "border-amber bg-amber text-on-amber",
+                  active && "border-amber text-amber-ink",
+                  !done && !active && "border-line text-faint",
+                )}
+                aria-current={active ? "step" : undefined}
+              >
+                {done ? <Check size={16} strokeWidth={2} /> : i + 1}
+              </span>
+              {!last && (
+                <span
+                  className={cn(
+                    "my-1 w-px flex-1",
+                    done ? "bg-amber" : "bg-line",
+                  )}
+                  aria-hidden="true"
+                />
               )}
-              aria-hidden
-            >
-              {done ? <Check className="size-3.5" /> : i + 1}
-            </span>
-            <span
-              className={cn(
-                "ml-2 text-[13px]",
-                done && "text-muted",
-                active && !failed && "font-medium text-fg",
-                active && failed && "font-medium text-danger",
-                !done && !active && "text-faint",
+            </div>
+            <div className={cn("pb-6", last && "pb-0")}>
+              <div
+                className={cn(
+                  "text-body font-medium",
+                  active || done ? "text-ink" : "text-muted",
+                )}
+              >
+                {step.label}
+              </div>
+              {step.description && (
+                <div className="mt-1 text-small text-muted">
+                  {step.description}
+                </div>
               )}
-            >
-              {step}
-              {active && !failed && <span className="ml-1 inline-block animate-pulse text-accent">▌</span>}
-            </span>
-            {i < steps.length - 1 && <span className="mx-3 h-px w-6 bg-line" aria-hidden />}
+            </div>
           </li>
         );
       })}

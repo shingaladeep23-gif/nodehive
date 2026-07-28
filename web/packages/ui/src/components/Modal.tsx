@@ -1,107 +1,107 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { cn } from "../cn";
-import { Button } from "./Button";
 
-export function Modal({
-  open,
-  onClose,
-  title,
-  children,
-  className,
-}: {
+export interface ModalProps {
   open: boolean;
   onClose: () => void;
-  title: ReactNode;
+  title?: ReactNode;
   children: ReactNode;
+  footer?: ReactNode;
   className?: string;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    if (open && !el.open) el.showModal();
-    if (!open && el.open) el.close();
-  }, [open]);
-
-  return (
-    <dialog
-      ref={ref}
-      onClose={onClose}
-      onClick={(e) => {
-        if (e.target === ref.current) onClose();
-      }}
-      className={cn(
-        "m-auto w-full max-w-md rounded-xl border border-line bg-panel text-fg shadow-2xl",
-        "backdrop:bg-black/60 backdrop:backdrop-blur-sm",
-        className,
-      )}
-    >
-      <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-        <h3 className="font-mono text-sm font-semibold">{title}</h3>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close dialog"
-          className="cursor-pointer rounded-md p-1 text-muted transition-colors hover:bg-panel-2 hover:text-fg"
-        >
-          <X className="size-4" />
-        </button>
-      </div>
-      <div className="px-5 py-4">{children}</div>
-    </dialog>
-  );
 }
 
-/** Destructive-action modal requiring the user to type the resource name (PM security UX). */
-export function TypedConfirmModal({
-  open,
-  onClose,
-  onConfirm,
-  title,
-  expected,
-  description,
-  confirmLabel = "Delete",
-  busy,
-}: {
-  open: boolean;
-  onClose: () => void;
-  onConfirm: () => void;
-  title: ReactNode;
-  expected: string;
-  description?: ReactNode;
-  confirmLabel?: string;
-  busy?: boolean;
-}) {
-  const [value, setValue] = useState("");
+const FOCUSABLE =
+  'a[href],button:not([disabled]),textarea,input,select,[tabindex]:not([tabindex="-1"])';
+
+// Focus-trapped dialog. ESC closes, backdrop closes, focus restored on unmount.
+export function Modal({ open, onClose, title, children, footer, className }: ModalProps) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const prevFocus = useRef<HTMLElement | null>(null);
+
+  const onKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+        return;
+      }
+      if (e.key === "Tab") {
+        const panel = panelRef.current;
+        if (!panel) return;
+        const items = Array.from(
+          panel.querySelectorAll<HTMLElement>(FOCUSABLE),
+        ).filter((el) => el.offsetParent !== null);
+        if (items.length === 0) return;
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    },
+    [onClose],
+  );
 
   useEffect(() => {
-    if (!open) setValue("");
+    if (!open) return;
+    prevFocus.current = document.activeElement as HTMLElement | null;
+    const panel = panelRef.current;
+    const firstFocusable = panel?.querySelector<HTMLElement>(FOCUSABLE);
+    (firstFocusable ?? panel)?.focus();
+    const { overflow } = document.body.style;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = overflow;
+      prevFocus.current?.focus?.();
+    };
   }, [open]);
 
+  if (!open) return null;
+
   return (
-    <Modal open={open} onClose={onClose} title={title}>
-      {description && <div className="mb-3 text-[13px] text-muted">{description}</div>}
-      <label className="mb-1.5 block text-[13px] text-muted">
-        Type <span className="font-mono text-fg">{expected}</span> to confirm
-      </label>
-      <input
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        autoComplete="off"
-        spellCheck={false}
-        className="mb-4 w-full rounded-lg border border-line bg-bg px-3 py-2 font-mono text-sm text-fg placeholder:text-faint focus:border-danger focus:outline-none"
-        placeholder={expected}
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      onKeyDown={onKeyDown}
+    >
+      <div
+        className="absolute inset-0 bg-ink-band/40 backdrop-blur-sm"
+        onClick={onClose}
+        aria-hidden="true"
       />
-      <div className="flex justify-end gap-2">
-        <Button variant="ghost" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button variant="danger" disabled={value !== expected} loading={busy} onClick={onConfirm}>
-          {confirmLabel}
-        </Button>
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={typeof title === "string" ? title : undefined}
+        tabIndex={-1}
+        className={cn(
+          "relative z-10 w-full max-w-lg rounded-panel border border-line bg-panel p-6 outline-none",
+          className,
+        )}
+      >
+        <div className="mb-4 flex items-start justify-between gap-4">
+          {title ? (
+            <h2 className="text-h2 font-medium text-ink">{title}</h2>
+          ) : (
+            <span />
+          )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              className="-mr-1 -mt-1 shrink-0 rounded-control p-1.5 text-faint transition-colors hover:text-ink"
+            >
+              <X size={18} strokeWidth={1.75} />
+            </button>
+        </div>
+        <div className="text-body text-ink">{children}</div>
+        {footer && <div className="mt-6 flex justify-end gap-3">{footer}</div>}
       </div>
-    </Modal>
+    </div>
   );
 }

@@ -1,33 +1,63 @@
-import type { ReactNode } from "react";
-import { AlertTriangle, CheckCircle2, Info, XCircle } from "lucide-react";
+import { type ReactNode } from "react";
+import { Info, TriangleAlert, OctagonAlert, CircleCheck, X } from "lucide-react";
 import { cn } from "../cn";
 
-type Tone = "info" | "ok" | "warn" | "danger";
+type Tone = "info" | "warn" | "danger" | "ok";
 
-const tones: Record<Tone, { box: string; Icon: typeof Info }> = {
-  info: { box: "border-accent/40 bg-accent/10 text-fg", Icon: Info },
-  ok: { box: "border-ok/40 bg-ok-dim text-green-200", Icon: CheckCircle2 },
-  warn: { box: "border-warn/40 bg-warn-dim text-amber-200", Icon: AlertTriangle },
-  danger: { box: "border-danger/40 bg-danger-dim text-red-200", Icon: XCircle },
+export interface BannerProps {
+  tone?: Tone;
+  title?: ReactNode;
+  children?: ReactNode;
+  onDismiss?: () => void;
+  className?: string;
+}
+
+const config: Record<Tone, { cls: string; icon: typeof Info }> = {
+  info: { cls: "bg-panel-2 text-ink border-line", icon: Info },
+  ok: { cls: "bg-ok-dim text-ink border-line", icon: CircleCheck },
+  warn: { cls: "bg-warn-dim text-ink border-line", icon: TriangleAlert },
+  danger: { cls: "bg-danger-dim text-ink border-line", icon: OctagonAlert },
 };
 
-export function Banner({
-  tone = "info",
-  children,
-  className,
-}: {
-  tone?: Tone;
-  children: ReactNode;
-  className?: string;
-}) {
-  const { box, Icon } = tones[tone];
+const iconColor: Record<Tone, string> = {
+  info: "text-muted",
+  ok: "text-ok",
+  warn: "text-warn",
+  danger: "text-danger",
+};
+
+// Inline contextual message. Icon color carries the tone; body stays ink.
+export function Banner({ tone = "info", title, children, onDismiss, className }: BannerProps) {
+  const { cls, icon: Icon } = config[tone];
   return (
     <div
-      role={tone === "danger" || tone === "warn" ? "alert" : "status"}
-      className={cn("flex items-start gap-2.5 rounded-lg border px-4 py-3 text-[13px]", box, className)}
+      role="status"
+      className={cn(
+        "flex items-start gap-3 rounded-card border p-4 text-small",
+        cls,
+        className,
+      )}
     >
-      <Icon className="mt-0.5 size-4 shrink-0" aria-hidden />
-      <div>{children}</div>
+      <Icon
+        size={18}
+        strokeWidth={1.75}
+        className={cn("mt-0.5 shrink-0", iconColor[tone])}
+        aria-hidden="true"
+      />
+      <div className="min-w-0 flex-1">
+        {title && <div className="font-medium text-ink">{title}</div>}
+        {children && <div className="text-muted">{children}</div>}
+      </div>
+      {onDismiss && (
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="Dismiss"
+          className="shrink-0 rounded-control p-1 text-faint transition-colors hover:text-ink"
+        >
+          <X size={16} strokeWidth={1.75} />
+        </button>
+      )}
     </div>
   );
 }

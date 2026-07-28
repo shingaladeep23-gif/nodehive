@@ -1,45 +1,48 @@
-import type { ReactNode } from "react";
 import { cn } from "../cn";
 
-type Tone = "accent" | "ok" | "warn" | "danger" | "neutral";
+export type StatusState = "live" | "ok" | "warn" | "danger" | "idle";
 
-const STYLE: Record<Tone, string> = {
-  accent: "bg-accent/10 text-accent border-accent/40",
-  ok: "bg-ok-dim text-ok border-ok/40",
-  warn: "bg-warn-dim text-warn border-warn/40",
-  danger: "bg-danger-dim text-danger border-danger/40",
-  neutral: "bg-panel-2 text-muted border-line",
+export interface StatusTagProps {
+  state: StatusState;
+  children: React.ReactNode;
+  className?: string;
+}
+
+const dotColor: Record<StatusState, string> = {
+  live: "bg-amber",
+  ok: "bg-ok",
+  warn: "bg-warn",
+  danger: "bg-danger",
+  idle: "bg-faint",
 };
 
-/**
- * Small "● label" pill for non-state signals — live polling, "reported by host",
- * attestation status. Sibling to StatePill (which maps the instance/host FSM);
- * StatusTag is for free-form operational labels. The leading dot can pulse.
- */
-export function StatusTag({
-  label,
-  tone = "neutral",
-  pulse,
-  className,
-}: {
-  label: ReactNode;
-  tone?: Tone;
-  pulse?: boolean;
-  className?: string;
-}) {
+const textColor: Record<StatusState, string> = {
+  live: "text-amber-ink",
+  ok: "text-ok",
+  warn: "text-warn",
+  danger: "text-danger",
+  idle: "text-muted",
+};
+
+// Dot + label. The "live" dot softly pulses (real state only, per anti-slop).
+export function StatusTag({ state, children, className }: StatusTagProps) {
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-medium tracking-wide",
-        STYLE[tone],
+        "inline-flex items-center gap-2 text-small font-medium",
+        textColor[state],
         className,
       )}
     >
-      <span className="relative flex size-1.5" aria-hidden>
-        {pulse && <span className="absolute inline-flex size-full rounded-full bg-current opacity-60 nh-pulse-soft" />}
-        <span className="relative inline-flex size-1.5 rounded-full bg-current" />
-      </span>
-      {label}
+      <span
+        className={cn(
+          "size-2 rounded-pill",
+          dotColor[state],
+          state === "live" && "soft-pulse",
+        )}
+        aria-hidden="true"
+      />
+      {children}
     </span>
   );
 }

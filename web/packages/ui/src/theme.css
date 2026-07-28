@@ -1,220 +1,321 @@
-/* NodeHive design tokens — dark-first, terminal-native, "living hive".
-   Imported after `@import "tailwindcss";` in each app's entry CSS.
-   Token NAMES are stable (all three apps depend on them); values evolve. */
+/* NodeHive Design System - "The Living Hive" (Clinical Light)
+   Single source of truth for tokens. Values here; names stable across apps.
+   Tailwind v4 @theme. No shadows. One accent (amber). Hairlines + tone only. */
 
 @theme {
-  /* ---- Surfaces — FIELD NOTES: 21hrs-on-the-moon near-black, two-color world ---- */
-  --color-bg: #060b0b;            /* 21hrs near-black */
-  --color-bg-2: #03060a;          /* deeper pockets / gradient ends */
-  --color-panel: #0c1011;
-  --color-panel-2: #121618;
-  --color-panel-3: #191d1f;       /* raised surface: menus, popovers */
-  --color-line: #222827;
-  --color-line-strong: #313835;
+  /* ---- Colors: surfaces ---- */
+  --color-canvas: #f2f2f3;
+  --color-panel: #ffffff;
+  --color-panel-2: #fbfbfc;
+  --color-ink-band: #0f1012;
 
-  /* ---- Text — warm cream on near-black (21hrs #FFF3EA, documentary) ---- */
-  --color-fg: #fff3ea;
-  --color-muted: #a7a096;
-  --color-faint: #6b665d;
+  /* ---- Colors: text ---- */
+  --color-ink: #0f1012;
+  --color-muted: #5b5f66;
+  --color-faint: #8b9096;
 
-  /* ---- Accent — hive amber: honey, phosphor, windows lit at night.
-         ONE signal color, used surgically; 2/3 exist only for gradient depth ---- */
-  --color-accent: #ffb300;
-  --color-accent-2: #ff7a00;      /* ember (gradient mid) */
-  --color-accent-3: #ffd75e;      /* honeylight (gradient end, sparks) */
-  --color-accent-fg: #1a1200;     /* dark ink ON amber fills — never white-on-amber */
+  /* ---- Colors: lines (structure, not shadows) ---- */
+  --color-line: rgba(15, 16, 18, 0.08);
+  --color-line-strong: rgba(15, 16, 18, 0.14);
 
-  /* ---- States (warn pushed red-ward, clear of the amber signal) ---- */
-  --color-ok: #3fb984;
-  --color-warn: #e0763c;
-  --color-danger: #e5575c;
-  --color-ok-dim: #10241b;
-  --color-warn-dim: #2a1810;
-  --color-danger-dim: #2b1314;
+  /* ---- Colors: the one accent ---- */
+  --color-amber: #ffb300;
+  --color-amber-2: #ff9500;
+  --color-amber-ink: #8a5300;
+  --color-on-amber: #1a1200;
+  --color-amber-dim: rgba(255, 179, 0, 0.1);
 
-  /* ---- Type — editorial serif display + sans body + mono metadata ---- */
-  --font-sans: "Inter Variable", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, "Cascadia Code", Consolas, monospace;
-  --font-serif: "Fraunces Variable", ui-serif, Georgia, "Times New Roman", serif;
+  /* ---- Colors: semantic states ---- */
+  --color-ok: #1f8a54;
+  --color-warn: #b5641e;
+  --color-danger: #c0392b;
+  --color-ok-dim: rgba(31, 138, 84, 0.08);
+  --color-warn-dim: rgba(181, 100, 30, 0.08);
+  --color-danger-dim: rgba(192, 57, 43, 0.08);
 
-  /* ---- Elevation ---- */
-  --shadow-elev: 0 1px 0 0 color-mix(in srgb, #fff 5%, transparent) inset, 0 14px 34px -16px rgba(0, 0, 0, 0.65);
-  --shadow-pop: 0 24px 60px -24px rgba(0, 0, 0, 0.8);
-  --shadow-glow: 0 0 40px -6px color-mix(in srgb, var(--color-accent) 40%, transparent);
+  /* ---- Fonts ---- */
+  --font-sans: "Schibsted Grotesk Variable", "Inter Variable", ui-sans-serif,
+    system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo,
+    Consolas, monospace;
 
-  /* ---- Radii ---- */
-  --radius-xl: 1rem;
-  --radius-2xl: 1.25rem;
+  /* ---- Type scale: size / line-height / tracking (weight set via utility) ---- */
+  --text-hero: clamp(2.75rem, 6vw, 5rem);
+  --text-hero--line-height: 1.02;
+  --text-hero--letter-spacing: -0.03em;
+
+  --text-display: clamp(2rem, 4vw, 3rem);
+  --text-display--line-height: 1.05;
+  --text-display--letter-spacing: -0.022em;
+
+  --text-h1: 1.75rem;
+  --text-h1--line-height: 1.1;
+  --text-h1--letter-spacing: -0.02em;
+
+  --text-h2: 1.375rem;
+  --text-h2--line-height: 1.2;
+  --text-h2--letter-spacing: -0.015em;
+
+  --text-h3: 1.125rem;
+  --text-h3--line-height: 1.3;
+  --text-h3--letter-spacing: -0.01em;
+
+  --text-body: 1rem;
+  --text-body--line-height: 1.55;
+
+  --text-small: 0.875rem;
+  --text-small--line-height: 1.5;
+
+  --text-eyebrow: 0.6875rem;
+  --text-eyebrow--line-height: 1.1;
+  --text-eyebrow--letter-spacing: 0.18em;
+
+  /* ---- Spacing scale (4 / 8 / 12 / 16 / 24 / 40 / 64 / 96 / 128) ---- */
+  --spacing-1: 4px;
+  --spacing-2: 8px;
+  --spacing-3: 12px;
+  --spacing-4: 16px;
+  --spacing-6: 24px;
+  --spacing-10: 40px;
+  --spacing-16: 64px;
+  --spacing-24: 96px;
+  --spacing-32: 128px;
+
+  /* ---- Radii (one locked scale) ---- */
+  --radius-control: 10px;
+  --radius-input: 12px;
+  --radius-card: 20px;
+  --radius-panel: 28px;
+  --radius-pill: 9999px;
 
   /* ---- Motion ---- */
-  --ease-swift: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --dur-fast: 140ms;
-  --dur-base: 240ms;
-  --dur-slow: 520ms;
+  --dur-base: 220ms;
+  --dur-slow: 320ms;
 }
 
+/* =========================================================================
+   Base layer
+   ========================================================================= */
 @layer base {
+  :root {
+    color-scheme: light;
+  }
+
   html {
-    color-scheme: dark;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
   }
 
   body {
-    background-color: var(--color-bg);
-    color: var(--color-fg);
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
     font-family: var(--font-sans);
-    font-size: 15px;
+    font-weight: 400;
+    font-size: var(--text-body);
     line-height: 1.55;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
   }
 
-  ::selection {
-    background: color-mix(in srgb, var(--color-accent) 35%, transparent);
-  }
+  /* Numbers align by default where they matter; opt-in via .tnum utility. */
 
+  /* Amber focus ring, the only allowed glow. */
   :focus-visible {
-    outline: 2px solid var(--color-accent);
+    outline: 2px solid rgba(255, 179, 0, 0.45);
     outline-offset: 2px;
     border-radius: 2px;
   }
 
-  /* Thin dark scrollbars */
+  ::selection {
+    background-color: rgba(255, 179, 0, 0.22);
+    color: var(--color-ink);
+  }
+
+  /* Thin, quiet scrollbars. */
   * {
     scrollbar-width: thin;
     scrollbar-color: var(--color-line-strong) transparent;
   }
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  *::-webkit-scrollbar-thumb {
+    background-color: var(--color-line-strong);
+    border-radius: 9999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
 
+  /* Global reduced-motion kill-switch. */
   @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
-      animation-duration: 0.01ms !important;
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.001ms !important;
       animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
+      transition-duration: 0.001ms !important;
       scroll-behavior: auto !important;
     }
   }
 }
 
-/* ---- Keyframes (bundled stylesheet — CSP style-src 'self' safe) ---- */
-@keyframes nh-aurora-drift {
-  0%   { transform: translate3d(-4%, -2%, 0) rotate(0deg) scale(1.1); }
-  50%  { transform: translate3d(4%, 3%, 0) rotate(8deg) scale(1.28); }
-  100% { transform: translate3d(-4%, -2%, 0) rotate(0deg) scale(1.1); }
-}
-
-@keyframes nh-pulse-soft {
-  0%, 100% { opacity: 0.5; }
-  50%      { opacity: 1; }
-}
-
-@keyframes nh-float {
-  0%, 100% { transform: translateY(0); }
-  50%      { transform: translateY(-6px); }
+/* =========================================================================
+   Keyframes (motion is CSS-only; toggled by classes for CSP safety)
+   ========================================================================= */
+@keyframes nh-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @keyframes nh-shimmer {
-  0%   { background-position: -180% 0; }
-  100% { background-position: 180% 0; }
+  from {
+    background-position: -150% 0;
+  }
+  to {
+    background-position: 250% 0;
+  }
 }
 
-/* ---- Utilities ---- */
-
-/* Blueprint dot grid (Vercel-style), barely visible */
-@utility nh-grid-bg {
-  background-image: radial-gradient(circle, color-mix(in srgb, var(--color-fg) 7%, transparent) 1px, transparent 1px);
-  background-size: 24px 24px;
+@keyframes nh-soft-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.82);
+  }
 }
 
-@utility nh-grid-fade {
-  mask-image: linear-gradient(to bottom, black 0%, black 60%, transparent 100%);
-}
-
-/* Gradient text for hero headlines / brand moments (3-stop hive) */
-@utility nh-gradient-text {
-  background: linear-gradient(100deg, var(--color-accent), var(--color-accent-2) 55%, var(--color-accent-3));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-@utility nh-gradient-bg {
-  background: linear-gradient(120deg, var(--color-accent), var(--color-accent-2));
-}
-
-@utility nh-gradient-bg-3 {
-  background: linear-gradient(120deg, var(--color-accent), var(--color-accent-2) 55%, var(--color-accent-3));
-}
-
-/* Accent glow for primary CTAs and live states */
-@utility nh-glow {
-  box-shadow: 0 0 24px color-mix(in srgb, var(--color-accent) 25%, transparent);
-}
-
-/* Glassmorphism panel */
-@utility nh-glass {
-  background: color-mix(in srgb, var(--color-panel) 72%, transparent);
-  backdrop-filter: blur(12px) saturate(1.2);
-  -webkit-backdrop-filter: blur(12px) saturate(1.2);
-  border: 1px solid color-mix(in srgb, var(--color-fg) 8%, transparent);
-}
-
-/* Hairline card edge with a subtle top highlight */
-@utility nh-hairline {
-  border: 1px solid var(--color-line);
-  box-shadow: inset 0 1px 0 0 color-mix(in srgb, #fff 6%, transparent);
-}
-
-/* Animated aurora backdrop — put inside a relative, overflow-hidden parent */
-@utility nh-aurora {
-  position: absolute;
-  inset: -30% -10% auto -10%;
-  height: 130%;
-  background:
-    radial-gradient(40% 50% at 20% 30%, color-mix(in srgb, var(--color-accent) 30%, transparent), transparent 70%),
-    radial-gradient(38% 46% at 75% 25%, color-mix(in srgb, var(--color-accent-2) 26%, transparent), transparent 70%),
-    radial-gradient(35% 42% at 55% 68%, color-mix(in srgb, var(--color-accent-3) 18%, transparent), transparent 70%);
-  filter: blur(44px);
-  animation: nh-aurora-drift 22s var(--ease-expo) infinite;
-  pointer-events: none;
-}
-
-/* Subtle film grain (needs img-src data: — all three CSPs allow it) */
-@utility nh-noise {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
-}
-
-@utility nh-pulse-soft {
-  animation: nh-pulse-soft 2.6s ease-in-out infinite;
-}
-
-@utility nh-float {
-  animation: nh-float 6s ease-in-out infinite;
-}
-
-/* Skeleton shimmer — a moving highlight over a dim base (loading placeholders) */
-@utility nh-shimmer {
-  background-image: linear-gradient(
-    100deg,
-    transparent 20%,
-    color-mix(in srgb, var(--color-fg) 7%, transparent) 40%,
-    color-mix(in srgb, var(--color-fg) 7%, transparent) 60%,
-    transparent 80%
-  );
-  background-size: 200% 100%;
-  animation: nh-shimmer 1.5s linear infinite;
-}
-
-/* Conic "live" ring sweep — for active/running accents (used sparingly) */
-@utility nh-ring-sweep {
-  background: conic-gradient(
-    from 0deg,
-    transparent 0deg,
-    color-mix(in srgb, var(--color-accent) 60%, transparent) 90deg,
-    transparent 180deg
-  );
-  animation: nh-spin 3.2s linear infinite;
+@keyframes nh-sparkline-draw {
+  /* "from" is omitted so the animation starts from the element's own
+     stroke-dashoffset presentation attribute (set per-sparkline in SVG),
+     avoiding any inline style or CSS var. */
+  to {
+    stroke-dashoffset: 0;
+  }
 }
 
 @keyframes nh-spin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* =========================================================================
+   Utilities
+   ========================================================================= */
+
+/* Tabular numerals for aligned data. */
+@utility tnum {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+/* Eyebrow: mono, uppercase, wide tracking. */
+@utility eyebrow {
+  font-family: var(--font-mono);
+  font-size: var(--text-eyebrow);
+  line-height: 1.1;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  font-weight: 500;
+  color: var(--color-muted);
+}
+
+/* Reveal: initial hidden state; add .is-revealed to animate in. */
+@utility reveal {
+  opacity: 0;
+  transform: translateY(14px);
+  transition:
+    opacity var(--dur-slow) var(--ease-expo),
+    transform var(--dur-slow) var(--ease-expo);
+  will-change: opacity, transform;
+}
+@utility is-revealed {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Shimmer skeleton surface. */
+@utility shimmer {
+  background-image: linear-gradient(
+    90deg,
+    var(--color-line) 0%,
+    var(--color-line-strong) 50%,
+    var(--color-line) 100%
+  );
+  background-size: 200% 100%;
+  animation: nh-shimmer 1.4s var(--ease-expo) infinite;
+}
+
+/* Live dot soft pulse. */
+@utility soft-pulse {
+  animation: nh-soft-pulse 1.8s var(--ease-expo) infinite;
+}
+
+/* Sparkline draw-in. Pair with a set --nh-sparkline-length via presentation attr. */
+@utility sparkline-draw {
+  animation: nh-sparkline-draw 1.1s var(--ease-expo) forwards;
+}
+
+/* Spinner. */
+@utility spin {
+  animation: nh-spin 0.7s linear infinite;
+}
+
+/* SplitReveal per-word stagger classes (no inline style; index maps to class). */
+@utility sr-word {
+  display: inline-block;
+  opacity: 0;
+  transform: translateY(0.5em);
+  transition:
+    opacity var(--dur-slow) var(--ease-expo),
+    transform var(--dur-slow) var(--ease-expo);
+}
+@utility sr-in {
+  opacity: 1;
+  transform: translateY(0);
+}
+@utility sr-d0 { transition-delay: 0ms; }
+@utility sr-d1 { transition-delay: 60ms; }
+@utility sr-d2 { transition-delay: 120ms; }
+@utility sr-d3 { transition-delay: 180ms; }
+@utility sr-d4 { transition-delay: 240ms; }
+@utility sr-d5 { transition-delay: 300ms; }
+@utility sr-d6 { transition-delay: 360ms; }
+@utility sr-d7 { transition-delay: 420ms; }
+@utility sr-d8 { transition-delay: 480ms; }
+@utility sr-d9 { transition-delay: 540ms; }
+@utility sr-d10 { transition-delay: 600ms; }
+@utility sr-d11 { transition-delay: 660ms; }
+@utility sr-d12 { transition-delay: 720ms; }
+@utility sr-d13 { transition-delay: 780ms; }
+@utility sr-d14 { transition-delay: 840ms; }
+@utility sr-d15 { transition-delay: 900ms; }
+@utility sr-d16 { transition-delay: 960ms; }
+@utility sr-d17 { transition-delay: 1020ms; }
+@utility sr-d18 { transition-delay: 1080ms; }
+@utility sr-d19 { transition-delay: 1140ms; }
+@utility sr-d20 { transition-delay: 1200ms; }
+
+/* Canvas sizing class for SwarmField (dimensions set via width/height attrs). */
+@utility nh-swarm-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
 }

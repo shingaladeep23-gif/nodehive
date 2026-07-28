@@ -1,52 +1,82 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { cn } from "../cn";
 
-/**
- * Count-up for a metric value. Animates from the previous value to the current
- * one (from 0 on first mount) with an expo ease, using rAF only — no timers left
- * running, no layout thrash. Renders the final value immediately under
- * `prefers-reduced-motion`. Always tabular-nums so the width doesn't jitter.
- *
- * `format` maps the animated number to display text (currency, counts, etc.);
- * the interpolated value is passed through it every frame.
- */
+export interface AnimatedNumberProps {
+  value: number;
+  // Intl.NumberFormat options (e.g. { style: "currency", currency: "USD" }).
+  format?: Intl.NumberFormatOptions;
+  locale?: string;
+  duration?: number;
+  className?: string;
+  prefix?: string;
+  suffix?: string;
+}
+
+// Count-up on first view (IntersectionObserver). Animates textContent only,
+// never inline style. Respects prefers-reduced-motion (renders final value).
 export function AnimatedNumber({
   value,
-  format = (n) => String(Math.round(n)),
-  durationMs = 850,
+  format,
+  locale,
+  duration = 900,
   className,
-}: {
-  value: number;
-  format?: (n: number) => string;
-  durationMs?: number;
-  className?: string;
-}) {
-  const [display, setDisplay] = useState(value);
-  const prev = useRef(value);
-  const raf = useRef(0);
+  prefix = "",
+  suffix = "",
+}: AnimatedNumberProps) {
+  const ref = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
-    const from = prev.current;
-    const to = value;
-    prev.current = value;
-    if (from === to) {
-      setDisplay(to);
-      return;
-    }
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setDisplay(to);
-      return;
-    }
-    const start = performance.now();
-    const tick = (now: number) => {
-      const t = Math.min((now - start) / durationMs, 1);
-      const eased = 1 - Math.pow(1 - t, 3);
-      setDisplay(from + (to - from) * eased);
-      if (t < 1) raf.current = requestAnimationFrame(tick);
+    const el = ref.current;
+    if (!el) return;
+    const fmt = new Intl.NumberFormat(locale, format);
+    const render = (v: number) => {
+      el.textContent = `${prefix}${fmt.format(v)}${suffix}`;
     };
-    raf.current = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf.current);
-  }, [value, durationMs]);
 
-  return <span className={cn("tabular-nums", className)}>{format(display)}</span>;
+    const reduced =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (reduced || typeof IntersectionObserver === "undefined") {
+      render(value);
+      return;
+    }
+
+    render(0);
+    let raf = 0;
+    let started = false;
+
+    const run = () => {
+      const start = performance.now();
+      const tick = (now: number) => {
+        const t = Math.min(1, (now - start) / duration);
+        // ease-expo out
+        const eased = 1 - Math.pow(1 - t, 3);
+        render(value * eased);
+        if (t < 1) raf = requestAnimationFrame(tick);
+        else render(value);
+      };
+      raf = requestAnimationFrame(tick);
+    };
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && !started) {
+          started = true;
+          run();
+          io.disconnect();
+        }
+      },
+      { threshold: 0.4 },
+    );
+    io.observe(el);
+
+    return () => {
+      io.disconnect();
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [value, duration, locale, prefix, suffix, format]);
+
+  return <span ref={ref} className={cn("tnum", className)} />;
 }

@@ -1,37 +1,23 @@
-import type { HTMLAttributes, ReactNode } from "react";
+import { forwardRef, type HTMLAttributes } from "react";
 import { cn } from "../cn";
 
-export function Card({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
-  return (
+export interface CardProps extends HTMLAttributes<HTMLDivElement> {
+  interactive?: boolean;
+}
+
+// Elevated surface: lifts from canvas by tone + hairline, never shadow.
+export const Card = forwardRef<HTMLDivElement, CardProps>(
+  ({ className, interactive = false, ...rest }, ref) => (
     <div
-      className={cn("rounded-xl border border-line bg-panel", className)}
+      ref={ref}
+      className={cn(
+        "rounded-card border border-line bg-panel p-6",
+        interactive &&
+          "transition-colors duration-[var(--dur-base)] ease-[var(--ease-expo)] hover:border-line-strong",
+        className,
+      )}
       {...rest}
     />
-  );
-}
-
-export function CardHeader({
-  title,
-  subtitle,
-  actions,
-  className,
-}: {
-  title: ReactNode;
-  subtitle?: ReactNode;
-  actions?: ReactNode;
-  className?: string;
-}) {
-  return (
-    <div className={cn("flex items-start justify-between gap-4 border-b border-line px-5 py-4", className)}>
-      <div>
-        <h2 className="font-mono text-sm font-semibold tracking-tight text-fg">{title}</h2>
-        {subtitle && <p className="mt-0.5 text-[13px] text-muted">{subtitle}</p>}
-      </div>
-      {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
-    </div>
-  );
-}
-
-export function CardBody({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("px-5 py-4", className)} {...rest} />;
-}
+  ),
+);
+Card.displayName = "Card";
