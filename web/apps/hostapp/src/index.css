@@ -1,3 +1,20 @@
 @import "tailwindcss";
 @import "@nodehive/ui/theme.css";
 @source "../../../packages/ui/src";
+
+/* Host app is a single hero surface: pin the swarm canvas behind content.
+   Positioning lives in a class (CSP: no inline style, strict style-src 'self'). */
+@utility nh-hero-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  /* Fade the field toward the page edges so content stays legible. */
+  /* Mask is a pure alpha stencil; color keywords keep the fade CSP + hex clean. */
+  -webkit-mask-image: radial-gradient(
+    120% 90% at 50% 30%,
+    black 40%,
+    transparent 100%
+  );
+  mask-image: radial-gradient(120% 90% at 50% 30%, black 40%, transparent 100%);
+}

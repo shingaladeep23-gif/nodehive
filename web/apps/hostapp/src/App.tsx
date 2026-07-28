@@ -1,232 +1,147 @@
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Check,
-  ChevronDown,
-  Clock,
-  Coins,
-  Copy,
   Cpu,
-  Download,
-  MonitorCog,
+  MonitorCheck,
   Power,
   RefreshCw,
   ShieldCheck,
   Sparkles,
   TriangleAlert,
   Wrench,
-  X,
-  Zap,
 } from "lucide-react";
 import {
   Banner,
   Button,
   Card,
-  CardBody,
-  CardHeader,
-  HiveBackdrop,
+  Eyebrow,
   Logo,
+  Panel,
   Reveal,
-  Spinner,
-  StatePill,
+  Skeleton,
+  StatusTag,
+  Stepper,
+  SwarmField,
   cn,
 } from "@nodehive/ui";
+import type { StatusState } from "@nodehive/ui";
+import {
+  apiCheck,
+  apiPing,
+  apiQuit,
+  apiQuitBeacon,
+  type View,
+  type Verdict,
+} from "./api";
 
-// ---- viewmodel (mirrors agent/cmd/nodehive-hostapp/viewmodel.go) ----
-
-interface HostView {
-  edition: string;
-  hyperv_capable: boolean;
-  hyperv_enabled: boolean;
-  virtualization_enabled: boolean;
-  iommu_known: boolean;
-  iommu_active: boolean;
-}
-
-interface GPUView {
-  vendor: string;
-  model: string;
-  brand?: string;
-  vram_mb: number;
-  driver_version?: string;
-  cuda_version?: string;
-  integrated: boolean;
-  dda_assignable: boolean;
-  kind: string;
-}
-
-interface BlockView {
-  code: string;
-  fix: string;
-  fix_label: string;
-  detail: string;
-  steps: string[];
-}
-
-interface View {
-  verdict: "READY" | "NEEDS_SETUP" | "REJECT";
-  verdict_label: string;
-  collect_error?: string;
-  host: HostView;
-  adapters: GPUView[] | null;
-  blockers: BlockView[] | null;
-  notes: string[] | null;
-}
-
-const token =
-  document.querySelector<HTMLMetaElement>('meta[name="nh-token"]')?.content ?? "";
-
-async function apiCheck(): Promise<View> {
-  const res = await fetch("/api/check", { headers: { "X-NH-Token": token } });
-  if (!res.ok) throw new Error(`check failed (${res.status})`);
-  return res.json();
-}
-
-function reportText(v: View): string {
-  const lines = [
-    `NodeHive host compatibility report`,
-    `verdict: ${v.verdict} — ${v.verdict_label}`,
-    ``,
-    `windows: ${v.host.edition}`,
-    `hyper-v capable/enabled: ${v.host.hyperv_capable}/${v.host.hyperv_enabled}`,
-    `cpu virtualization: ${v.host.virtualization_enabled}`,
-    `iommu: ${v.host.iommu_known ? (v.host.iommu_active ? "active" : "inactive") : "unknown"}`,
-    ``,
-  ];
-  for (const a of v.adapters ?? []) {
-    lines.push(
-      `gpu: ${a.model} (${a.kind}) vram=${a.vram_mb}MB driver=${a.driver_version ?? "?"} cuda=${a.cuda_version ?? "?"} dda=${a.dda_assignable}`,
-    );
-  }
-  for (const b of v.blockers ?? []) {
-    lines.push(``, `blocker [${b.fix_label}] ${b.detail}`);
-    b.steps.forEach((s, i) => lines.push(`  ${i + 1}. ${s}`));
-  }
-  for (const n of v.notes ?? []) lines.push(``, `note: ${n}`);
-  return lines.join("\n");
-}
-
-// ---- verdict presentation ----
+// ---- verdict presentation (semantic tone, one accent, no glow) ----
 
 const VERDICT: Record<
-  View["verdict"],
-  { eyebrow: string; title: string; icon: typeof Check; hex: string; card: string }
+  Verdict,
+  {
+    eyebrow: string;
+    title: string;
+    icon: typeof Sparkles;
+    tag: StatusState;
+    tagText: string;
+  }
 > = {
   READY: {
-    eyebrow: "You're ready",
-    title: "Your PC can host",
+    eyebrow: "You are ready",
+    title: "This PC can host",
     icon: Sparkles,
-    hex: "nh-gradient-bg-3 text-accent-fg",
-    card: "border-ok/40 bg-ok-dim/40 shadow-glow",
+    tag: "ok",
+    tagText: "Ready",
   },
   NEEDS_SETUP: {
     eyebrow: "Almost there",
     title: "A little setup needed",
     icon: Wrench,
-    hex: "border border-warn/50 bg-warn/15 text-warn",
-    card: "border-warn/40 bg-warn-dim/30",
+    tag: "warn",
+    tagText: "Setup needed",
   },
   REJECT: {
     eyebrow: "Not this machine",
-    title: "This PC can't host yet",
+    title: "This PC cannot host yet",
     icon: TriangleAlert,
-    hex: "border border-danger/50 bg-danger/15 text-danger",
-    card: "border-danger/40 bg-danger-dim/30",
+    tag: "danger",
+    tagText: "Not supported",
   },
 };
 
-const HEX_CLIP = "polygon(50% 0%, 93% 25%, 93% 75%, 50% 100%, 7% 75%, 7% 25%)";
-
-/** Hexagon-clipped icon badge — the hive motif. clipPath via style prop is CSSOM,
- *  so it stays within the hostapp's strict `style-src 'self'`. */
-function HexBadge({ className, children }: { className?: string; children: ReactNode }) {
+// A host capability fact rendered as a clean status row.
+function FactRow({
+  label,
+  known = true,
+  value,
+  detail,
+}: {
+  label: string;
+  known?: boolean;
+  value: boolean;
+  detail?: string;
+}) {
+  let state: StatusState = value ? "ok" : "danger";
+  let text = value ? "Yes" : "No";
+  if (!known) {
+    state = "idle";
+    text = "Unknown";
+  }
   return (
-    <span
-      aria-hidden
-      className={cn("grid size-14 shrink-0 place-items-center", className)}
-      style={{ clipPath: HEX_CLIP }}
-    >
-      {children}
-    </span>
+    <div className="flex items-center justify-between gap-4 border-b border-line py-3 last:border-b-0">
+      <div className="min-w-0">
+        <div className="text-body text-ink">{label}</div>
+        {detail && <div className="text-small text-muted">{detail}</div>}
+      </div>
+      <StatusTag state={state}>{text}</StatusTag>
+    </div>
   );
 }
 
-function TriPill({ known, value }: { known?: boolean; value: boolean }) {
-  if (known === false) return <StatePill state="unknown" tone="neutral" />;
-  return value ? <StatePill state="yes" tone="ok" /> : <StatePill state="no" tone="danger" />;
+function GB(vramMb: number): string {
+  return (vramMb / 1024).toFixed(0);
 }
-
-const EARN = [
-  {
-    icon: Coins,
-    title: "Keep 65% of what your GPU earns",
-    body: "Paid monthly to the payout account you set up in your NodeHive dashboard.",
-  },
-  {
-    icon: Clock,
-    title: "You choose when it runs",
-    body: "Host all the time, or only evenings and weekends — your PC, your schedule.",
-  },
-  {
-    icon: Zap,
-    title: "Only paid hours count",
-    body: "You earn while a renter is actually using the GPU. Idle and offline hours cost you nothing.",
-  },
-];
 
 export function App() {
   const [view, setView] = useState<View | null>(null);
   const [error, setError] = useState("");
   const [running, setRunning] = useState(true);
-  const [copied, setCopied] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
 
   const run = useCallback(async () => {
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
     setRunning(true);
     setError("");
     try {
-      setView(await apiCheck());
+      setView(await apiCheck(ctrl.signal));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "check failed");
+      if (ctrl.signal.aborted) return;
+      setError(e instanceof Error ? e.message : "compatibility check failed");
     } finally {
-      setRunning(false);
+      if (!ctrl.signal.aborted) setRunning(false);
     }
   }, []);
 
   useEffect(() => {
     void run();
+    return () => abortRef.current?.abort();
   }, [run]);
 
   // Keep the Go process alive while this window exists; tell it when we close.
   useEffect(() => {
-    const ping = () => void fetch("/api/ping", { headers: { "X-NH-Token": token } }).catch(() => {});
-    ping();
-    const t = setInterval(ping, 15000);
-    const bye = () => navigator.sendBeacon(`/api/quit?t=${token}`);
+    apiPing();
+    const t = window.setInterval(apiPing, 15000);
+    const bye = () => apiQuitBeacon();
     window.addEventListener("pagehide", bye);
     return () => {
-      clearInterval(t);
+      window.clearInterval(t);
       window.removeEventListener("pagehide", bye);
     };
   }, []);
 
-  async function copyReport() {
-    if (!view) return;
-    await navigator.clipboard.writeText(reportText(view));
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1600);
-  }
-
-  function saveReport() {
-    if (!view) return;
-    const blob = new Blob([reportText(view)], { type: "text/plain" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "nodehive-host-report.txt";
-    a.click();
-    URL.revokeObjectURL(a.href);
-  }
-
   function quit() {
-    void fetch(`/api/quit?t=${token}`, { method: "POST" }).catch(() => {});
+    apiQuit();
     window.close();
   }
 
@@ -239,273 +154,255 @@ export function App() {
 
   return (
     <div className="relative min-h-screen">
-      <HiveBackdrop />
-      <div className="mx-auto max-w-3xl px-6 py-10 sm:py-14">
-        <header className="mb-10 flex items-center justify-between">
+      <SwarmField
+        className="nh-hero-backdrop"
+        nodeCount={44}
+        liveFraction={0.1}
+      />
+
+      <div className="relative z-10 mx-auto max-w-3xl px-6 py-10 sm:py-14">
+        <header className="mb-12 flex items-center justify-between">
           <Logo />
-          <Button variant="ghost" size="sm" onClick={quit} aria-label="Quit">
-            <X className="size-4" /> Quit
+          <Button variant="quiet" size="sm" onClick={quit} icon={<Power size={15} />}>
+            Quit
           </Button>
         </header>
 
-        <Reveal as="section" className="mb-8">
-          <div className="mb-3 font-mono text-[11px] font-medium uppercase tracking-[0.2em] text-accent">
-            Become a host
-          </div>
-          <h1 className="text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">
-            Turn your gaming PC into <span className="nh-gradient-text">income</span>
+        <Reveal as="section" className="mb-10">
+          <Eyebrow bracket className="mb-4 text-amber-ink">
+            Host compatibility
+          </Eyebrow>
+          <h1 className="text-display text-ink">
+            Turn your gaming PC into a NodeHive host.
           </h1>
-          <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-muted">
-            This quick check looks at your PC and tells you whether it can earn as a NodeHive host.
-            Nothing is installed, and nothing on your machine is changed.
+          <p className="mt-4 max-w-xl text-body text-muted">
+            This read-only check inspects your PC and tells you whether it can
+            serve GPU instances. Nothing is installed, and nothing on your
+            machine is changed.
           </p>
         </Reveal>
 
         {running && (
-          <div className="rounded-2xl border border-line bg-panel/60 backdrop-blur-sm">
-            <Spinner label="Checking your PC…" className="py-24" />
+          <div className="space-y-4">
+            <Skeleton className="h-28 rounded-panel" />
+            <Skeleton className="h-40 rounded-card" />
           </div>
         )}
 
         {!running && error && (
-          <Banner tone="danger">
-            {error} — the checker couldn't reach this app. Close it fully and open it again, then
-            re-run.
+          <Banner tone="danger" title="Could not reach the checker">
+            {error}. Close this window fully, open the app again, then re-run the
+            check.
           </Banner>
         )}
 
         {!running && v && cfg && (
-          <div className="space-y-5">
+          <div className="space-y-6">
             {/* Verdict hero */}
-            <Reveal className={cn("flex items-center gap-5 rounded-2xl border p-6", cfg.card)}>
-              <HexBadge className={cfg.hex}>
-                <cfg.icon className="size-6" />
-              </HexBadge>
-              <div className="min-w-0">
-                <div className="font-mono text-[11px] font-medium uppercase tracking-[0.2em] text-muted">
-                  {cfg.eyebrow}
+            <Reveal>
+              <Panel className="flex items-start gap-5">
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "grid size-12 shrink-0 place-items-center rounded-card border border-line",
+                    v.verdict === "READY" ? "bg-amber text-on-amber" : "bg-panel-2 text-muted",
+                  )}
+                >
+                  <cfg.icon size={22} strokeWidth={1.75} />
+                </span>
+                <div className="min-w-0">
+                  <div className="mb-2 flex flex-wrap items-center gap-3">
+                    <span className="eyebrow text-muted">{cfg.eyebrow}</span>
+                    <StatusTag state={cfg.tag}>{cfg.tagText}</StatusTag>
+                  </div>
+                  <h2 className="text-h1 text-ink">{cfg.title}</h2>
+                  <p className="mt-2 text-body text-muted">{v.verdict_label}</p>
+                  {v.collect_error && (
+                    <p className="mt-3 text-small text-warn">
+                      The check ran with limited access: {v.collect_error}
+                    </p>
+                  )}
                 </div>
-                <h2 className="mt-1 text-2xl font-semibold tracking-tight text-fg">{cfg.title}</h2>
-                <p className="mt-1 text-sm leading-relaxed text-muted">{v.verdict_label}</p>
-                {v.collect_error && (
-                  <p className="mt-2 text-[13px] text-warn">
-                    Heads up — the check ran with limited access: {v.collect_error}
-                  </p>
-                )}
-              </div>
+              </Panel>
             </Reveal>
 
             {/* Guided fixes */}
             {blockers.length > 0 && (
-              <Reveal delayMs={60}>
+              <Reveal>
                 <Card>
-                  <CardHeader
-                    title="How to get this PC ready"
-                    subtitle="Work through these in order. Run the check again after each one — no need to do them all at once."
-                  />
-                  <CardBody className="space-y-4">
+                  <div className="mb-1 flex items-center gap-2">
+                    <Wrench size={16} strokeWidth={1.75} className="text-amber-ink" />
+                    <h3 className="text-h3 text-ink">How to get this PC ready</h3>
+                  </div>
+                  <p className="mb-5 text-small text-muted">
+                    Work through these in order. Run the check again after each
+                    one. There is no need to do them all at once.
+                  </p>
+                  <div className="space-y-5">
                     {blockers.map((b, i) => (
                       <div
                         key={b.code + i}
-                        className={cn(
-                          "rounded-xl border p-4",
-                          b.fix === "none" ? "border-danger/40 bg-danger-dim/40" : "border-warn/40 bg-warn-dim/30",
-                        )}
+                        className="rounded-card border border-line bg-panel-2 p-5"
                       >
-                        <div className="flex items-center gap-2">
-                          <span
-                            aria-hidden
-                            className={cn(
-                              "grid size-6 shrink-0 place-items-center rounded-md",
-                              b.fix === "none" ? "bg-danger/15 text-danger" : "bg-warn/15 text-warn",
-                            )}
+                        <div className="mb-3 flex flex-wrap items-center gap-3">
+                          <StatusTag
+                            state={b.fix === "none" ? "danger" : "warn"}
                           >
-                            <Wrench className="size-3.5" />
+                            {b.fix_label}
+                          </StatusTag>
+                          <span className="tnum font-mono text-eyebrow uppercase tracking-[0.18em] text-faint">
+                            {b.code}
                           </span>
-                          <StatePill state={b.fix_label} tone={b.fix === "none" ? "danger" : "warn"} />
                         </div>
-                        <p className="mt-2.5 text-sm leading-relaxed text-fg">{b.detail}</p>
+                        <p className="mb-4 text-body text-ink">{b.detail}</p>
                         {b.steps.length > 0 && (
-                          <ol className="mt-3 space-y-2">
-                            {b.steps.map((s, j) => (
-                              <li key={j} className="flex gap-3 text-[13px] leading-relaxed text-muted">
-                                <span className="grid size-5 shrink-0 place-items-center rounded-full bg-panel-2 font-mono text-[11px] text-faint">
-                                  {j + 1}
-                                </span>
-                                <span className="pt-0.5">{s}</span>
-                              </li>
-                            ))}
-                          </ol>
+                          <Stepper
+                            current={b.steps.length}
+                            steps={b.steps.map((s) => ({ label: s }))}
+                          />
                         )}
                       </div>
                     ))}
-                  </CardBody>
+                  </div>
                 </Card>
               </Reveal>
             )}
 
-            {/* Your graphics — the exciting part for a gamer */}
+            {/* Detected graphics */}
             {adapters.length > 0 && (
-              <Reveal delayMs={100}>
+              <Reveal>
                 <Card>
-                  <CardHeader
-                    title={
-                      <span className="flex items-center gap-2">
-                        <Cpu className="size-4 text-accent" /> Your graphics
-                      </span>
-                    }
-                    subtitle={
-                      discrete.length > 0
-                        ? "The discrete GPU below is what renters pay to use."
-                        : "We didn't find a dedicated gaming GPU — that's what earns."
-                    }
-                  />
-                  <CardBody className="space-y-3">
+                  <div className="mb-1 flex items-center gap-2">
+                    <Cpu size={16} strokeWidth={1.75} className="text-amber-ink" />
+                    <h3 className="text-h3 text-ink">Detected graphics</h3>
+                  </div>
+                  <p className="mb-5 text-small text-muted">
+                    {discrete.length > 0
+                      ? "The discrete GPU below is what renters pay to use."
+                      : "No dedicated GPU was found. A discrete GPU is what earns."}
+                  </p>
+                  <div className="grid gap-4 sm:grid-cols-2">
                     {adapters.map((a, i) => (
                       <div
-                        key={i}
+                        key={a.model + i}
                         className={cn(
-                          "rounded-xl border p-4",
-                          a.integrated ? "border-line bg-panel-2/50" : "border-line-strong bg-panel-2",
+                          "rounded-card border p-5",
+                          a.integrated
+                            ? "border-line bg-panel-2"
+                            : "border-line-strong bg-panel-2",
                         )}
                       >
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-sm font-semibold text-fg">{a.model}</span>
-                          <StatePill state={a.kind} tone={a.kind === "discrete" ? "accent" : "neutral"} />
-                          {a.dda_assignable ? (
-                            <StatePill state="rentable" tone="ok" />
-                          ) : (
-                            <StatePill state="not rentable alone" tone="neutral" />
-                          )}
+                        <div className="mb-3 flex flex-wrap items-center gap-2">
+                          <span className="text-body font-medium text-ink">
+                            {a.model}
+                          </span>
+                          <StatusTag
+                            state={a.dda_assignable ? "ok" : "idle"}
+                          >
+                            {a.dda_assignable ? "Assignable" : a.kind}
+                          </StatusTag>
                         </div>
-                        <p className="mt-2 font-mono text-[12px] text-muted">
-                          {a.vram_mb > 0 && <>{(a.vram_mb / 1024).toFixed(0)} GB VRAM · </>}
-                          driver {a.driver_version || "?"} · CUDA {a.cuda_version || "?"}
-                          {a.brand && <> · {a.brand}</>}
-                        </p>
+                        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 font-mono text-small text-muted">
+                          {a.vram_mb > 0 && (
+                            <div>
+                              <dt className="text-faint">VRAM</dt>
+                              <dd className="tnum text-ink">{GB(a.vram_mb)} GB</dd>
+                            </div>
+                          )}
+                          <div>
+                            <dt className="text-faint">Driver</dt>
+                            <dd className="tnum text-ink">
+                              {a.driver_version || "unknown"}
+                            </dd>
+                          </div>
+                          {a.cuda_version && (
+                            <div>
+                              <dt className="text-faint">CUDA</dt>
+                              <dd className="tnum text-ink">{a.cuda_version}</dd>
+                            </div>
+                          )}
+                          <div>
+                            <dt className="text-faint">Kind</dt>
+                            <dd className="text-ink">{a.kind}</dd>
+                          </div>
+                        </dl>
                       </div>
                     ))}
-                  </CardBody>
+                  </div>
                 </Card>
               </Reveal>
             )}
 
-            {/* How earning works — for anyone who can get there */}
-            {v.verdict !== "REJECT" && (
-              <Reveal delayMs={140}>
-                <Card>
-                  <CardHeader
-                    title={v.verdict === "READY" ? "You're in — here's how earning works" : "Why it's worth the setup"}
-                  />
-                  <CardBody className="space-y-4">
-                    <ul className="space-y-3.5">
-                      {EARN.map((e) => (
-                        <li key={e.title} className="flex gap-3.5">
-                          <span
-                            aria-hidden
-                            className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-accent/10 text-accent"
-                          >
-                            <e.icon className="size-4" />
-                          </span>
-                          <div>
-                            <div className="text-sm font-medium text-fg">{e.title}</div>
-                            <p className="mt-0.5 text-[13px] leading-relaxed text-muted">{e.body}</p>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-
-                    <div className="rounded-xl border border-line bg-panel-2/50 p-4">
-                      <div className="flex items-center gap-2 text-sm font-medium text-fg">
-                        <ShieldCheck className="size-4 text-accent" /> Is this safe?
-                      </div>
-                      <p className="mt-2 text-[13px] leading-relaxed text-muted">
-                        Renters work inside an isolated virtual machine on your PC. You won't see their
-                        work, and NodeHive is built so they can't reach your files — but no remote
-                        security is absolute, and we say so plainly. You stay in control: pause or stop
-                        hosting whenever you want.
-                      </p>
-                    </div>
-
-                    {v.verdict === "READY" && (
-                      <p className="text-[13px] leading-relaxed text-muted">
-                        <span className="font-medium text-fg">Next step:</span> sign in to your NodeHive
-                        dashboard and open <span className="font-mono text-fg">My hosts → Enroll a machine</span>{" "}
-                        to get this PC earning.
-                      </p>
-                    )}
-                  </CardBody>
-                </Card>
-              </Reveal>
-            )}
+            {/* Host capability facts */}
+            <Reveal>
+              <Card>
+                <div className="mb-4 flex items-center gap-2">
+                  <MonitorCheck size={16} strokeWidth={1.75} className="text-amber-ink" />
+                  <h3 className="text-h3 text-ink">Host capabilities</h3>
+                </div>
+                <FactRow
+                  label="Windows edition"
+                  known
+                  value={!!v.host.edition}
+                  detail={v.host.edition || "unknown"}
+                />
+                <FactRow
+                  label="Runs virtual machines (Hyper-V)"
+                  value={v.host.hyperv_capable}
+                />
+                <FactRow
+                  label="Virtualization turned on"
+                  value={v.host.hyperv_enabled}
+                />
+                <FactRow
+                  label="CPU virtualization (firmware)"
+                  value={v.host.virtualization_enabled}
+                />
+                <FactRow
+                  label="GPU pass-through (IOMMU)"
+                  known={v.host.iommu_known}
+                  value={v.host.iommu_active}
+                />
+              </Card>
+            </Reveal>
 
             {/* Notes */}
             {notes.length > 0 && (
-              <Reveal delayMs={160}>
+              <Reveal>
                 <Card>
-                  <CardHeader title="Good to know" subtitle="Informational — not blockers." />
-                  <CardBody>
-                    <ul className="space-y-2">
-                      {notes.map((n, i) => (
-                        <li key={i} className="flex gap-2.5 text-[13px] leading-relaxed text-muted">
-                          <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-accent" aria-hidden />
-                          {n}
-                        </li>
-                      ))}
-                    </ul>
-                  </CardBody>
+                  <div className="mb-4 flex items-center gap-2">
+                    <ShieldCheck size={16} strokeWidth={1.75} className="text-amber-ink" />
+                    <h3 className="text-h3 text-ink">Good to know</h3>
+                  </div>
+                  <ul className="space-y-3">
+                    {notes.map((n, i) => (
+                      <li
+                        key={i}
+                        className="flex gap-3 text-small leading-relaxed text-muted"
+                      >
+                        <span
+                          className="mt-2 size-1.5 shrink-0 rounded-pill bg-amber"
+                          aria-hidden="true"
+                        />
+                        <span>{n}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </Card>
               </Reveal>
             )}
 
-            {/* Technical details — tucked away for the curious */}
-            <details className="group rounded-2xl border border-line bg-panel/60">
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 text-sm text-muted transition-colors hover:text-fg">
-                <span className="flex items-center gap-2">
-                  <MonitorCog className="size-4 text-faint" /> Technical details
-                </span>
-                <ChevronDown className="size-4 text-faint transition-transform group-open:rotate-180" />
-              </summary>
-              <div className="border-t border-line px-5 py-4">
-                <dl className="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2">
-                  <div className="flex items-center justify-between gap-3">
-                    <dt className="text-muted">Windows edition</dt>
-                    <dd className="text-right font-mono text-[13px] text-fg">{v.host.edition || "unknown"}</dd>
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <dt className="text-muted">Runs virtual machines</dt>
-                    <dd><TriPill value={v.host.hyperv_capable} /></dd>
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <dt className="text-muted">Virtualization turned on</dt>
-                    <dd><TriPill value={v.host.hyperv_enabled} /></dd>
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <dt className="text-muted">CPU virtualization</dt>
-                    <dd><TriPill value={v.host.virtualization_enabled} /></dd>
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <dt className="text-muted">GPU pass-through (IOMMU)</dt>
-                    <dd><TriPill known={v.host.iommu_known} value={v.host.iommu_active} /></dd>
-                  </div>
-                </dl>
-              </div>
-            </details>
-
             {/* Actions */}
-            <div className="flex flex-wrap gap-3 pb-6 pt-1">
-              <Button variant="primary" onClick={() => void run()}>
-                <RefreshCw className="size-4" /> Run the check again
+            <div className="flex flex-wrap gap-3 pb-8 pt-2">
+              <Button
+                variant="primary"
+                onClick={() => void run()}
+                icon={<RefreshCw size={16} />}
+              >
+                Run the check again
               </Button>
-              <Button onClick={() => void copyReport()}>
-                {copied ? <Check className="size-4 text-ok" /> : <Copy className="size-4" />}
-                {copied ? "Copied" : "Copy report"}
-              </Button>
-              <Button onClick={saveReport}>
-                <Download className="size-4" /> Save report
-              </Button>
-              <Button variant="ghost" onClick={quit}>
-                <Power className="size-4" /> Quit
+              <Button variant="ghost" onClick={quit} icon={<Power size={16} />}>
+                Quit
               </Button>
             </div>
           </div>
