@@ -1,24 +1,27 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Cpu, Plus, Server, Wifi } from "lucide-react";
+import { Plus, Server } from "lucide-react";
 import {
   AnimatedNumber,
   Banner,
   Button,
+  Card,
   EmptyState,
   Spinner,
   Stat,
-  StatePill,
   StatusTag,
   Table,
-  Td,
-  Th,
-  Tr,
+  TBody,
+  TD,
+  TH,
+  THead,
+  TR,
 } from "@nodehive/ui";
 import { api, type InstanceSummary } from "../lib/api";
 import { ageStr, shortID } from "../lib/format";
 import { usePoll } from "../lib/usePoll";
 import { PageHeader } from "../components/PageHeader";
+import { StatePill } from "../components/StatePill";
 
 const TRANSITIONAL = new Set(["REQUESTED", "SCHEDULED", "PROVISIONING", "DELETING"]);
 
@@ -53,72 +56,86 @@ export function InstancesPage() {
         subtitle="Whole-GPU VMs. Billed only for reachable hours."
         actions={
           <div className="flex items-center gap-3">
-            {running.length > 0 && <StatusTag label="live" tone="accent" pulse className="max-sm:hidden" />}
-            <Button variant="primary" onClick={() => nav("/instances/new")}>
-              <Plus className="size-4" /> Create instance
+            {running.length > 0 && (
+              <StatusTag state="live" className="max-sm:hidden">
+                live
+              </StatusTag>
+            )}
+            <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => nav("/instances/new")}>
+              Create instance
             </Button>
           </div>
         }
       />
       {error && <Banner tone="danger" className="mb-4">{error.message}</Banner>}
       {data === null ? (
-        <Spinner label="loading instances…" className="py-20" />
+        <div className="grid place-items-center py-20 text-muted">
+          <Spinner size={20} label="Loading instances" />
+        </div>
       ) : active.length === 0 ? (
         <EmptyState
-          icon={<Server />}
+          icon={Server}
           title="No instances yet"
           body="Create one and you'll be running nvidia-smi in a few minutes. No card required."
           action={
-            <Button variant="primary" onClick={() => nav("/instances/new")}>
-              <Plus className="size-4" /> Create instance
+            <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => nav("/instances/new")}>
+              Create instance
             </Button>
           }
         />
       ) : (
         <>
           <div className="mb-6 grid gap-3 sm:grid-cols-3">
-            <Stat label="Active" value={<AnimatedNumber value={active.length} />} icon={<Server />} />
-            <Stat label="Running" value={<AnimatedNumber value={running.length} />} tone="accent" icon={<Cpu />} />
-            <Stat
-              label="Reachable now"
-              value={<AnimatedNumber value={reachable} />}
-              icon={<Wifi />}
-              sub="these accrue billing"
-            />
+            <Card>
+              <Stat label="Active" value={<AnimatedNumber value={active.length} />} />
+            </Card>
+            <Card>
+              <Stat label="Running" value={<AnimatedNumber value={running.length} />} />
+            </Card>
+            <Card>
+              <Stat
+                label="Reachable now"
+                value={<AnimatedNumber value={reachable} />}
+                delta="these accrue billing"
+                deltaTone="muted"
+              />
+            </Card>
           </div>
-          <Table>
-          <thead>
-            <tr>
-              <Th>Name</Th>
-              <Th>State</Th>
-              <Th>Type</Th>
-              <Th>SSH port</Th>
-              <Th>Age</Th>
-            </tr>
-          </thead>
-          <tbody>
-            {active.map((r) => (
-              <Tr key={r.id} clickable onClick={() => nav(`/instances/${r.id}`)}>
-                <Td className="font-mono text-[13px]">
-                  <Link to={`/instances/${r.id}`} className="hover:text-accent">
-                    {r.name || shortID(r.id)}
-                  </Link>
-                </Td>
-                <Td>
-                  <div className="flex items-center gap-2">
-                    <StatePill state={r.state} pulse={TRANSITIONAL.has(r.state)} />
-                    {r.state === "RUNNING" && !r.host_reachable && (
-                      <StatePill state="UNREACHABLE" tone="danger" />
-                    )}
-                  </div>
-                </Td>
-                <Td className="font-mono text-[13px] text-muted">{r.instance_type}</Td>
-                <Td className="font-mono text-[13px] text-muted">{r.ssh_port ?? "—"}</Td>
-                <Td className="text-[13px] text-muted">{ageStr(r.created_at)}</Td>
-              </Tr>
-            ))}
-          </tbody>
-          </Table>
+          <Card className="p-0">
+            <Table>
+              <THead>
+                <TR className="hover:bg-transparent">
+                  <TH className="pl-6">Name</TH>
+                  <TH>State</TH>
+                  <TH>Type</TH>
+                  <TH>SSH port</TH>
+                  <TH className="pr-6">Age</TH>
+                </TR>
+              </THead>
+              <TBody>
+                {active.map((r) => (
+                  <TR key={r.id} className="cursor-pointer" onClick={() => nav(`/instances/${r.id}`)}>
+                    <TD className="pl-6 font-mono text-[13px]">
+                      <Link to={`/instances/${r.id}`} className="hover:text-amber-ink">
+                        {r.name || shortID(r.id)}
+                      </Link>
+                    </TD>
+                    <TD>
+                      <div className="flex items-center gap-2">
+                        <StatePill state={r.state} />
+                        {r.state === "RUNNING" && !r.host_reachable && (
+                          <StatePill state="UNREACHABLE" />
+                        )}
+                      </div>
+                    </TD>
+                    <TD className="font-mono text-[13px] text-muted">{r.instance_type}</TD>
+                    <TD className="font-mono text-[13px] text-muted">{r.ssh_port ?? "-"}</TD>
+                    <TD className="pr-6 text-[13px] text-muted">{ageStr(r.created_at)}</TD>
+                  </TR>
+                ))}
+              </TBody>
+            </Table>
+          </Card>
         </>
       )}
       {destroyed.length > 0 && (
@@ -126,19 +143,21 @@ export function InstancesPage() {
           <summary className="cursor-pointer font-mono text-[13px] text-faint hover:text-muted">
             {destroyed.length} destroyed instance{destroyed.length > 1 ? "s" : ""}
           </summary>
-          <div className="mt-3">
+          <Card className="mt-3 p-0">
             <Table>
-              <tbody>
+              <TBody>
                 {destroyed.map((r) => (
-                  <Tr key={r.id} clickable onClick={() => nav(`/instances/${r.id}`)}>
-                    <Td className="font-mono text-[13px] text-muted">{r.name || shortID(r.id)}</Td>
-                    <Td><StatePill state={r.state} /></Td>
-                    <Td className="text-[13px] text-faint">{ageStr(r.created_at)}</Td>
-                  </Tr>
+                  <TR key={r.id} className="cursor-pointer" onClick={() => nav(`/instances/${r.id}`)}>
+                    <TD className="pl-6 font-mono text-[13px] text-muted">{r.name || shortID(r.id)}</TD>
+                    <TD>
+                      <StatePill state={r.state} />
+                    </TD>
+                    <TD className="pr-6 text-[13px] text-faint">{ageStr(r.created_at)}</TD>
+                  </TR>
                 ))}
-              </tbody>
+              </TBody>
             </Table>
-          </div>
+          </Card>
         </details>
       )}
     </>

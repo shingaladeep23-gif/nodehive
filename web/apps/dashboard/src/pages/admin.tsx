@@ -1,24 +1,25 @@
 import { type FormEvent, useState } from "react";
-import { Activity, HardDrive, Play, Plus, Server, TriangleAlert } from "lucide-react";
+import { Play, Plus } from "lucide-react";
 import {
   AnimatedNumber,
   Banner,
   Button,
   Card,
-  CardBody,
-  CardHeader,
   CodeBlock,
   Field,
   Gauge,
+  Input,
   Modal,
+  Select,
   Spinner,
   Stat,
-  StatePill,
   StatusTag,
   Table,
-  Td,
-  Th,
-  Tr,
+  TBody,
+  TD,
+  TH,
+  THead,
+  TR,
 } from "@nodehive/ui";
 import {
   api,
@@ -32,6 +33,15 @@ import {
 import { ageStr, duration, usd } from "../lib/format";
 import { usePoll } from "../lib/usePoll";
 import { PageHeader } from "../components/PageHeader";
+import { StatePill } from "../components/StatePill";
+
+function Loading({ label }: { label: string }) {
+  return (
+    <div className="grid place-items-center py-20 text-muted">
+      <Spinner size={20} label={label} />
+    </div>
+  );
+}
 
 export function AdminHostsPage() {
   const { data, error, reload } = usePoll<AdminHost[]>(() => api.get<AdminHost[]>("/v1/admin/hosts"), 15000);
@@ -61,8 +71,8 @@ export function AdminHostsPage() {
         title="Fleet"
         subtitle="Every host, curated and self-serve. ONLINE takes placements; DRAINING serves out; RETIRED is gone."
         actions={
-          <Button variant="primary" onClick={() => setCreateOpen(true)}>
-            <Plus className="size-4" /> Add curated host
+          <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setCreateOpen(true)}>
+            Add curated host
           </Button>
         }
       />
@@ -70,78 +80,90 @@ export function AdminHostsPage() {
       {actionErr && <Banner tone="danger" className="mb-4">{actionErr}</Banner>}
       {data && data.length > 0 && (
         <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Stat icon={<HardDrive />} label="Hosts" value={<AnimatedNumber value={data.length} />} />
-          <Stat icon={<Activity />} tone={online > 0 ? "ok" : "default"} label="Online" value={<AnimatedNumber value={online} />} sub="taking placements" />
-          <Stat icon={<Server />} tone={activeVms > 0 ? "accent" : "default"} label="Active VMs" value={<AnimatedNumber value={activeVms} />} />
-          <Stat
-            icon={<TriangleAlert />}
-            tone={flagged > 0 ? "danger" : "default"}
-            label="Needs attention"
-            value={<AnimatedNumber value={flagged} />}
-            sub={flagged > 0 ? "quarantine / hold / drift" : "all clear"}
-          />
+          <Card>
+            <Stat label="Hosts" value={<AnimatedNumber value={data.length} />} />
+          </Card>
+          <Card>
+            <Stat
+              label="Online"
+              value={<AnimatedNumber value={online} />}
+              delta="taking placements"
+              deltaTone={online > 0 ? "ok" : "muted"}
+            />
+          </Card>
+          <Card>
+            <Stat label="Active VMs" value={<AnimatedNumber value={activeVms} />} />
+          </Card>
+          <Card>
+            <Stat
+              label="Needs attention"
+              value={<AnimatedNumber value={flagged} />}
+              delta={flagged > 0 ? "quarantine / hold / drift" : "all clear"}
+              deltaTone={flagged > 0 ? "danger" : "muted"}
+            />
+          </Card>
         </div>
       )}
       {data === null ? (
-        <Spinner label="loading fleet…" className="py-20" />
+        <Loading label="Loading fleet" />
       ) : (
         <div className="space-y-4">
           {data.map((h) => {
             const diskUsed =
               h.disk_total_gb != null && h.disk_free_gb != null ? h.disk_total_gb - h.disk_free_gb : null;
-            const diskPct = diskUsed != null && h.disk_total_gb ? (diskUsed / h.disk_total_gb) * 100 : 0;
-            const diskTone = diskPct >= 90 ? "danger" : diskPct >= 75 ? "warn" : "accent";
+            const diskPct = diskUsed != null && h.disk_total_gb ? diskUsed / h.disk_total_gb : 0;
             return (
-            <Card key={h.id}>
-              <CardHeader
-                title={
-                  <span className="flex items-center gap-3">
-                    {h.name}
-                    <StatePill state={h.status} />
-                    {!h.host_reachable && (h.status === "ONLINE" || h.status === "DRAINING") && (
-                      <StatePill state="UNREACHABLE" tone="danger" />
-                    )}
-                    {h.quarantined_at && <StatePill state="QUARANTINED" tone="danger" />}
-                  </span>
-                }
-                subtitle={
-                  <>
-                    {h.instance_type} · ports {h.port_block_start}+ · agent {h.agent_version ?? "—"}
-                    {h.owner_email ? <> · owner {h.owner_email}</> : " · curated"}
-                  </>
-                }
-                actions={
-                  <>
+              <Card key={h.id} className="space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="text-h3 font-medium text-ink">{h.name}</span>
+                      <StatePill state={h.status} />
+                      {!h.host_reachable && (h.status === "ONLINE" || h.status === "DRAINING") && (
+                        <StatePill state="UNREACHABLE" />
+                      )}
+                      {h.quarantined_at && <StatePill state="QUARANTINED" />}
+                    </div>
+                    <p className="mt-1 text-small text-muted">
+                      {h.instance_type} · ports {h.port_block_start}+ · agent {h.agent_version ?? "-"}
+                      {h.owner_email ? <> · owner {h.owner_email}</> : " · curated"}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 gap-2">
                     {h.status !== "ONLINE" && h.status !== "RETIRED" && (
-                      <Button size="sm" onClick={() => void setStatus(h.id, "ONLINE")}>Set ONLINE</Button>
+                      <Button variant="ghost" size="sm" onClick={() => void setStatus(h.id, "ONLINE")}>
+                        Set ONLINE
+                      </Button>
                     )}
                     {h.status === "ONLINE" && (
-                      <Button size="sm" onClick={() => void setStatus(h.id, "DRAINING")}>Drain</Button>
+                      <Button variant="ghost" size="sm" onClick={() => void setStatus(h.id, "DRAINING")}>
+                        Drain
+                      </Button>
                     )}
-                  </>
-                }
-              />
-              <CardBody className="space-y-4 text-[13px]">
-                <div className="flex flex-wrap gap-2">
-                  {h.attested_ok === true && <StatusTag label="attested" tone="ok" />}
-                  {h.attested_ok === false && <StatusTag label="attestation FAIL" tone="danger" pulse />}
-                  {h.attested_ok == null && <StatusTag label="attestation pending" tone="neutral" />}
-                  {h.host_reachable ? (
-                    <StatusTag label="reachable" tone="ok" />
-                  ) : (
-                    <StatusTag label="unreachable" tone="danger" pulse />
-                  )}
-                  {h.payout_hold && <StatusTag label="payout hold" tone="warn" />}
-                  {h.reputation != null && <StatusTag label={`reputation ${h.reputation}`} tone="neutral" />}
+                  </div>
                 </div>
-                <div className="grid gap-x-8 gap-y-2 sm:grid-cols-2 lg:grid-cols-4">
+
+                <div className="flex flex-wrap gap-2">
+                  {h.attested_ok === true && <StatusTag state="ok">attested</StatusTag>}
+                  {h.attested_ok === false && <StatusTag state="danger">attestation FAIL</StatusTag>}
+                  {h.attested_ok == null && <StatusTag state="idle">attestation pending</StatusTag>}
+                  {h.host_reachable ? (
+                    <StatusTag state="ok">reachable</StatusTag>
+                  ) : (
+                    <StatusTag state="danger">unreachable</StatusTag>
+                  )}
+                  {h.payout_hold && <StatusTag state="warn">payout hold</StatusTag>}
+                  {h.reputation != null && <StatusTag state="idle">reputation {h.reputation}</StatusTag>}
+                </div>
+
+                <div className="grid gap-x-8 gap-y-2 text-small sm:grid-cols-2 lg:grid-cols-4">
                   <div>
                     <span className="text-muted">Heartbeat:</span>{" "}
                     {h.last_heartbeat_at ? ageStr(h.last_heartbeat_at) + " ago" : "never"}
                   </div>
                   <div>
                     <span className="text-muted">WG handshake:</span>{" "}
-                    {h.wg_handshake_age_s !== null ? `${h.wg_handshake_age_s}s` : "—"}
+                    {h.wg_handshake_age_s !== null ? `${h.wg_handshake_age_s}s` : "-"}
                   </div>
                   <div>
                     <span className="text-muted">Active VMs:</span> {h.active_instances}
@@ -150,17 +172,20 @@ export function AdminHostsPage() {
                     <span className="text-muted">Disk budget:</span> {h.disk_budget_gb} GB
                   </div>
                 </div>
+
                 {diskUsed != null && (
-                  <Gauge
-                    value={diskUsed}
-                    max={h.disk_total_gb!}
-                    tone={diskTone}
-                    label="Disk used on host"
-                    caption={`${h.disk_free_gb} GB free of ${h.disk_total_gb} GB`}
-                  />
+                  <div className="flex items-center gap-5">
+                    <Gauge value={diskPct} label={`${Math.round(diskPct * 100)}%`} size={96} />
+                    <div className="text-small text-muted">
+                      <div className="font-mono text-ink">
+                        {h.disk_free_gb} GB free of {h.disk_total_gb} GB
+                      </div>
+                      <div className="mt-1">Disk used on host.</div>
+                    </div>
+                  </div>
                 )}
                 {h.gpus?.length > 0 && (
-                  <div>
+                  <div className="text-small">
                     <span className="text-muted">GPUs:</span>{" "}
                     <span className="font-mono text-[12px]">
                       {h.gpus.map((g) => `${g.pci_address} ${g.model} (${g.status})`).join(" · ")}
@@ -172,11 +197,13 @@ export function AdminHostsPage() {
                 )}
                 {h.drift?.length > 0 && (
                   <Banner tone="warn">
-                    drift: {h.drift.map((d) => d.kind + (d.instance_id ? ` (${d.instance_id.slice(0, 8)})` : "")).join("; ")}
+                    drift:{" "}
+                    {h.drift
+                      .map((d) => d.kind + (d.instance_id ? ` (${d.instance_id.slice(0, 8)})` : ""))
+                      .join("; ")}
                   </Banner>
                 )}
-              </CardBody>
-            </Card>
+              </Card>
             );
           })}
         </div>
@@ -186,7 +213,15 @@ export function AdminHostsPage() {
   );
 }
 
-function AdminCreateHostModal({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: () => void }) {
+function AdminCreateHostModal({
+  open,
+  onClose,
+  onCreated,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onCreated: () => void;
+}) {
   const [name, setName] = useState("");
   const [minted, setMinted] = useState<{ host_id: string; enrollment_token: string } | null>(null);
   const [error, setError] = useState("");
@@ -208,27 +243,54 @@ function AdminCreateHostModal({ open, onClose, onCreated }: { open: boolean; onC
   }
 
   return (
-    <Modal open={open} onClose={() => { setMinted(null); onClose(); }} title="Add curated host">
+    <Modal
+      open={open}
+      onClose={() => {
+        setMinted(null);
+        onClose();
+      }}
+      title="Add curated host"
+    >
       {minted ? (
         <div className="space-y-3">
           <Banner tone="ok">Enrollment token (72h TTL, shown once):</Banner>
-          <CodeBlock code={minted.enrollment_token} prompt="" label="enrollment token" />
+          <CodeBlock code={minted.enrollment_token} label="enrollment token" />
           <div className="flex justify-end">
-            <Button variant="primary" onClick={() => { setMinted(null); onClose(); }}>Done</Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                setMinted(null);
+                onClose();
+              }}
+            >
+              Done
+            </Button>
           </div>
         </div>
       ) : (
         <form onSubmit={submit} className="space-y-4">
           {error && <Banner tone="danger">{error}</Banner>}
-          <Field label="Host name" mono required pattern="[a-z0-9-]{1,63}" value={name} onChange={(e) => setName(e.target.value)} />
+          <Field label="Host name" htmlFor="curated-name">
+            <Input
+              id="curated-name"
+              required
+              pattern="[a-z0-9-]{1,63}"
+              className="font-mono"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </Field>
           <p className="text-[12px] leading-relaxed text-faint">
-            Onboard a host you've qualified on the call: whole RTX GPU with nothing plugged in,
-            50 Mbps+ up and down, fresh Ubuntu 24.04 Server. The enrollment token is valid 72 h and
-            shown once.
+            Onboard a host you've qualified on the call: whole RTX GPU with nothing plugged in, 50 Mbps+
+            up and down, fresh Ubuntu 24.04 Server. The enrollment token is valid 72 h and shown once.
           </p>
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-            <Button type="submit" variant="primary" loading={busy}>Create + get token</Button>
+            <Button type="button" variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" loading={busy}>
+              Create + get token
+            </Button>
           </div>
         </form>
       )}
@@ -257,50 +319,50 @@ export function AdminBillingPage() {
         title="Billing runs"
         subtitle="Shadow billing: computed metering vs the manual weekly statements. Nothing charges off this."
         actions={
-          <Button variant="primary" loading={busy} onClick={() => void run()}>
-            <Play className="size-4" /> Recompute week
+          <Button variant="primary" loading={busy} icon={<Play className="size-4" />} onClick={() => void run()}>
+            Recompute week
           </Button>
         }
       />
       {error && <Banner tone="danger" className="mb-4">{error.message}</Banner>}
       {data === null ? (
-        <Spinner label="loading…" className="py-20" />
+        <Loading label="Loading" />
       ) : (
-        <Card>
-          <CardHeader
-            title={`Week of ${new Date(data.period_start).toLocaleDateString()}`}
-            subtitle={`total ${usd(data.total_usd)}`}
-          />
-          <CardBody className="p-0">
-            {data.lines.length === 0 ? (
-              <p className="px-5 py-8 text-center text-sm text-muted">No usage lines for this period.</p>
-            ) : (
-              <Table className="border-0">
-                <thead>
-                  <tr>
-                    <Th>Account</Th>
-                    <Th>Instance</Th>
-                    <Th>Billable</Th>
-                    <Th>Credited</Th>
-                    <Th>Amount</Th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.lines.map((l, i) => (
-                    <Tr key={i}>
-                      <Td className="text-[13px]">{l.email}</Td>
-                      <Td className="font-mono text-[12px] text-muted">{l.instance_id.slice(0, 8)}</Td>
-                      <Td className="font-mono text-[13px]">{duration(l.billable_seconds)}</Td>
-                      <Td className="font-mono text-[13px] text-ok">
-                        {l.credited_seconds > 0 ? duration(l.credited_seconds) : "—"}
-                      </Td>
-                      <Td className="font-mono text-[13px] font-semibold">{usd(l.amount_usd)}</Td>
-                    </Tr>
-                  ))}
-                </tbody>
-              </Table>
-            )}
-          </CardBody>
+        <Card className="p-0">
+          <div className="p-6 pb-4">
+            <h2 className="text-h3 font-medium text-ink">
+              Week of {new Date(data.period_start).toLocaleDateString()}
+            </h2>
+            <p className="mt-1 text-small text-muted">total {usd(data.total_usd)}</p>
+          </div>
+          {data.lines.length === 0 ? (
+            <p className="px-6 py-8 text-center text-small text-muted">No usage lines for this period.</p>
+          ) : (
+            <Table>
+              <THead>
+                <TR className="hover:bg-transparent">
+                  <TH className="pl-6">Account</TH>
+                  <TH>Instance</TH>
+                  <TH>Billable</TH>
+                  <TH>Credited</TH>
+                  <TH className="pr-6">Amount</TH>
+                </TR>
+              </THead>
+              <TBody>
+                {data.lines.map((l, i) => (
+                  <TR key={i}>
+                    <TD className="pl-6 text-[13px]">{l.email}</TD>
+                    <TD className="font-mono text-[12px] text-muted">{l.instance_id.slice(0, 8)}</TD>
+                    <TD className="font-mono text-[13px]">{duration(l.billable_seconds)}</TD>
+                    <TD className="font-mono text-[13px] text-ok">
+                      {l.credited_seconds > 0 ? duration(l.credited_seconds) : "-"}
+                    </TD>
+                    <TD className="pr-6 font-mono text-[13px] font-medium">{usd(l.amount_usd)}</TD>
+                  </TR>
+                ))}
+              </TBody>
+            </Table>
+          )}
         </Card>
       )}
     </>
@@ -323,45 +385,53 @@ export function AdminPayoutsPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Operations" title="Payouts" subtitle="Host earnings for the current week; disbursed out of band, marked paid here." />
+      <PageHeader
+        eyebrow="Operations"
+        title="Payouts"
+        subtitle="Host earnings for the current week; disbursed out of band, marked paid here."
+      />
       {error && <Banner tone="danger" className="mb-4">{error.message}</Banner>}
       {actionErr && <Banner tone="danger" className="mb-4">{actionErr}</Banner>}
       {data === null ? (
-        <Spinner label="loading…" className="py-20" />
+        <Loading label="Loading" />
       ) : data.payouts.length === 0 ? (
-        <p className="text-sm text-muted">No payouts for this period.</p>
+        <p className="text-small text-muted">No payouts for this period.</p>
       ) : (
-        <Table>
-          <thead>
-            <tr>
-              <Th>Host owner</Th>
-              <Th>Amount</Th>
-              <Th>Method</Th>
-              <Th>Status</Th>
-              <Th className="w-28" aria-label="actions" />
-            </tr>
-          </thead>
-          <tbody>
-            {data.payouts.map((p) => (
-              <Tr key={p.account_id}>
-                <Td className="text-[13px]">{p.email}</Td>
-                <Td className="font-mono text-[13px] font-semibold">{usd(p.amount_usd)}</Td>
-                <Td className="font-mono text-[13px] text-muted">{p.payout_method ?? "—"}</Td>
-                <Td>
-                  <div className="flex items-center gap-2">
-                    <StatePill state={p.status} tone={p.status === "PAID" ? "ok" : p.status === "HELD" ? "danger" : "warn"} />
-                    {p.hold_reason && <span className="text-[12px] text-danger">{p.hold_reason}</span>}
-                  </div>
-                </Td>
-                <Td>
-                  {p.status !== "PAID" && (
-                    <Button size="sm" onClick={() => void markPaid(p.account_id)}>Mark paid</Button>
-                  )}
-                </Td>
-              </Tr>
-            ))}
-          </tbody>
-        </Table>
+        <Card className="p-0">
+          <Table>
+            <THead>
+              <TR className="hover:bg-transparent">
+                <TH className="pl-6">Host owner</TH>
+                <TH>Amount</TH>
+                <TH>Method</TH>
+                <TH>Status</TH>
+                <TH className="w-28 pr-6" aria-label="actions" />
+              </TR>
+            </THead>
+            <TBody>
+              {data.payouts.map((p) => (
+                <TR key={p.account_id}>
+                  <TD className="pl-6 text-[13px]">{p.email}</TD>
+                  <TD className="font-mono text-[13px] font-medium">{usd(p.amount_usd)}</TD>
+                  <TD className="font-mono text-[13px] text-muted">{p.payout_method ?? "-"}</TD>
+                  <TD>
+                    <div className="flex items-center gap-2">
+                      <StatePill state={p.status} />
+                      {p.hold_reason && <span className="text-[12px] text-danger">{p.hold_reason}</span>}
+                    </div>
+                  </TD>
+                  <TD className="pr-6">
+                    {p.status !== "PAID" && (
+                      <Button variant="ghost" size="sm" onClick={() => void markPaid(p.account_id)}>
+                        Mark paid
+                      </Button>
+                    )}
+                  </TD>
+                </TR>
+              ))}
+            </TBody>
+          </Table>
+        </Card>
       )}
     </>
   );
@@ -391,49 +461,59 @@ export function AdminRolesPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Operations" title="Roles" subtitle="user = customer · support = read-only admin views · admin = everything" />
+      <PageHeader
+        eyebrow="Operations"
+        title="Roles"
+        subtitle="user = customer · support = read-only admin views · admin = everything"
+      />
       {error && <Banner tone="danger" className="mb-4">{error.message}</Banner>}
       {actionErr && <Banner tone="danger" className="mb-4">{actionErr}</Banner>}
 
       <form onSubmit={grant} className="mb-6 flex flex-wrap items-end gap-3">
-        <Field label="Email" type="email" required className="min-w-64" value={email} onChange={(e) => setEmail(e.target.value)} />
-        <div>
-          <label htmlFor="role" className="mb-1.5 block text-[13px] font-medium text-fg">Role</label>
-          <select
-            id="role"
-            value={role}
-            onChange={(e) => setRole(e.target.value)}
-            className="cursor-pointer rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none"
-          >
+        <Field label="Email" htmlFor="role-email" className="min-w-64">
+          <Input
+            id="role-email"
+            type="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        </Field>
+        <Field label="Role" htmlFor="role" className="w-44">
+          <Select id="role" value={role} onChange={(e) => setRole(e.target.value)}>
             <option value="user">user</option>
             <option value="support">support</option>
             <option value="admin">admin</option>
-          </select>
-        </div>
-        <Button type="submit" variant="primary" loading={busy}>Set role</Button>
+          </Select>
+        </Field>
+        <Button type="submit" variant="primary" loading={busy}>
+          Set role
+        </Button>
       </form>
 
       {data === null ? (
-        <Spinner label="loading…" className="py-20" />
+        <Loading label="Loading" />
       ) : (
-        <Table>
-          <thead>
-            <tr>
-              <Th>Email</Th>
-              <Th>Role</Th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.map((r) => (
-              <Tr key={r.account_id}>
-                <Td className="text-[13px]">{r.email}</Td>
-                <Td>
-                  <StatePill state={r.role.toUpperCase()} tone={r.role === "admin" ? "accent" : r.role === "support" ? "warn" : "neutral"} />
-                </Td>
-              </Tr>
-            ))}
-          </tbody>
-        </Table>
+        <Card className="p-0">
+          <Table>
+            <THead>
+              <TR className="hover:bg-transparent">
+                <TH className="pl-6">Email</TH>
+                <TH className="pr-6">Role</TH>
+              </TR>
+            </THead>
+            <TBody>
+              {data.map((r) => (
+                <TR key={r.account_id}>
+                  <TD className="pl-6 text-[13px]">{r.email}</TD>
+                  <TD className="pr-6">
+                    <StatePill state={r.role.toUpperCase()} tone={r.role === "admin" ? "live" : "idle"} />
+                  </TD>
+                </TR>
+              ))}
+            </TBody>
+          </Table>
+        </Card>
       )}
     </>
   );
@@ -444,37 +524,45 @@ export function AdminGatewaysPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Operations" title="Gateways" subtitle="WireGuard edges customers SSH through. Provisioned via the ops runbook." />
+      <PageHeader
+        eyebrow="Operations"
+        title="Gateways"
+        subtitle="WireGuard edges customers SSH through. Provisioned via the ops runbook."
+      />
       {error && <Banner tone="danger" className="mb-4">{error.message}</Banner>}
       {data === null ? (
-        <Spinner label="loading…" className="py-20" />
+        <Loading label="Loading" />
       ) : data.length === 0 ? (
-        <p className="text-sm text-muted">No gateways registered.</p>
+        <p className="text-small text-muted">No gateways registered.</p>
       ) : (
-        <Table>
-          <thead>
-            <tr>
-              <Th>Name</Th>
-              <Th>Public host</Th>
-              <Th>Region</Th>
-              <Th>Hosts</Th>
-              <Th>Active conns</Th>
-              <Th>Last seen</Th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.map((g) => (
-              <Tr key={g.id}>
-                <Td className="font-mono text-[13px]">{g.name}</Td>
-                <Td className="font-mono text-[13px] text-muted">{g.public_host}</Td>
-                <Td className="text-[13px] text-muted">{g.region ?? "—"}</Td>
-                <Td className="font-mono text-[13px]">{g.hosts}</Td>
-                <Td className="font-mono text-[13px]">{g.active_connections}</Td>
-                <Td className="text-[13px] text-muted">{g.last_seen_at ? ageStr(g.last_seen_at) + " ago" : "never"}</Td>
-              </Tr>
-            ))}
-          </tbody>
-        </Table>
+        <Card className="p-0">
+          <Table>
+            <THead>
+              <TR className="hover:bg-transparent">
+                <TH className="pl-6">Name</TH>
+                <TH>Public host</TH>
+                <TH>Region</TH>
+                <TH>Hosts</TH>
+                <TH>Active conns</TH>
+                <TH className="pr-6">Last seen</TH>
+              </TR>
+            </THead>
+            <TBody>
+              {data.map((g) => (
+                <TR key={g.id}>
+                  <TD className="pl-6 font-mono text-[13px]">{g.name}</TD>
+                  <TD className="font-mono text-[13px] text-muted">{g.public_host}</TD>
+                  <TD className="text-[13px] text-muted">{g.region ?? "-"}</TD>
+                  <TD className="font-mono text-[13px]">{g.hosts}</TD>
+                  <TD className="font-mono text-[13px]">{g.active_connections}</TD>
+                  <TD className="pr-6 text-[13px] text-muted">
+                    {g.last_seen_at ? ageStr(g.last_seen_at) + " ago" : "never"}
+                  </TD>
+                </TR>
+              ))}
+            </TBody>
+          </Table>
+        </Card>
       )}
     </>
   );

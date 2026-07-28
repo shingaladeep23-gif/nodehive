@@ -1,28 +1,28 @@
 import { type FormEvent, useState } from "react";
-import { Receipt, ShieldCheck, Wallet } from "lucide-react";
 import {
   AnimatedNumber,
   Banner,
   Button,
   Card,
-  CardBody,
-  CardHeader,
   Field,
   Gauge,
+  Input,
   Reveal,
   Sparkline,
   Spinner,
   Stat,
-  StatePill,
   Table,
-  Td,
-  Th,
-  Tr,
+  TBody,
+  TD,
+  TH,
+  THead,
+  TR,
 } from "@nodehive/ui";
 import { api, ApiError, type Billing } from "../lib/api";
 import { dateRange, usd } from "../lib/format";
 import { usePoll } from "../lib/usePoll";
 import { PageHeader } from "../components/PageHeader";
+import { StatePill } from "../components/StatePill";
 
 export function BillingPage() {
   const { data, reload } = usePoll<Billing>(() => api.get<Billing>("/v1/billing"), 0);
@@ -30,7 +30,13 @@ export function BillingPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  if (data === null) return <Spinner label="loading billing…" className="py-20" />;
+  if (data === null) {
+    return (
+      <div className="grid place-items-center py-20 text-muted">
+        <Spinner size={20} label="Loading billing" />
+      </div>
+    );
+  }
 
   async function saveCap(e: FormEvent) {
     e.preventDefault();
@@ -50,9 +56,8 @@ export function BillingPage() {
 
   const cap = data.spend_cap_usd;
   const capPct = cap && cap > 0 ? (data.month_to_date_usd / cap) * 100 : 0;
-  const capTone = capPct >= 90 ? "danger" : capPct >= 75 ? "warn" : "accent";
 
-  // Real weekly net-spend trend, oldest → newest (ISO period_start sorts by date).
+  // Real weekly net-spend trend, oldest to newest (ISO period_start sorts by date).
   const spendTrend = [...data.invoices]
     .sort((a, b) => a.period_start.localeCompare(b.period_start))
     .map((i) => i.net_usd);
@@ -67,115 +72,116 @@ export function BillingPage() {
       {error && <Banner tone="danger" className="mb-4">{error}</Banner>}
 
       <Reveal className="mb-6 grid gap-4 sm:grid-cols-3">
-        <Stat
-          icon={<Receipt />}
-          tone="accent"
-          label="Month to date"
-          value={<AnimatedNumber value={data.month_to_date_usd} format={usd} />}
-          sub="metered usage this calendar month"
-        />
-        <Stat
-          icon={<Wallet />}
-          tone={data.credit_balance_usd > 0 ? "ok" : "default"}
-          label="Credit balance"
-          value={<AnimatedNumber value={data.credit_balance_usd} format={usd} />}
-          sub="applied to your next invoice"
-        />
-        <Stat
-          icon={<ShieldCheck />}
-          tone={cap === null ? "default" : capTone === "accent" ? "default" : capTone}
-          label="Monthly spend cap"
-          value={cap === null ? "—" : <AnimatedNumber value={cap} format={usd} />}
-          sub={cap === null ? "no cap set" : "new instances refused at the cap"}
-        />
+        <Card>
+          <Stat
+            label="Month to date"
+            value={<AnimatedNumber value={data.month_to_date_usd} format={{ style: "currency", currency: "USD" }} />}
+            delta="metered usage this calendar month"
+            deltaTone="muted"
+          />
+        </Card>
+        <Card>
+          <Stat
+            label="Credit balance"
+            value={<AnimatedNumber value={data.credit_balance_usd} format={{ style: "currency", currency: "USD" }} />}
+            delta="applied to your next invoice"
+            deltaTone={data.credit_balance_usd > 0 ? "ok" : "muted"}
+          />
+        </Card>
+        <Card>
+          <Stat
+            label="Monthly spend cap"
+            value={cap === null ? "-" : <AnimatedNumber value={cap} format={{ style: "currency", currency: "USD" }} />}
+            delta={cap === null ? "no cap set" : "new instances refused at the cap"}
+            deltaTone="muted"
+          />
+        </Card>
       </Reveal>
 
-      <Reveal delayMs={80}>
-        <Card className="mb-6">
-          <CardHeader
-            title="Spend cap"
-            subtitle="A hard stop for new instances once the month's metered spend reaches this amount. Leave empty to remove."
-          />
-          <CardBody className="space-y-5">
-            {cap !== null && cap > 0 && (
-              <Gauge
-                value={data.month_to_date_usd}
-                max={cap}
-                tone={capTone}
-                label="This month against your cap"
-                caption={`${usd(data.month_to_date_usd)} / ${usd(cap)}`}
-              />
-            )}
-            <form onSubmit={saveCap} className="flex items-end gap-3">
-              <Field
-                label="Cap (USD / month)"
-                mono
+      <Card className="mb-6">
+        <h2 className="text-h3 font-medium text-ink">Spend cap</h2>
+        <p className="mt-1 text-small text-muted">
+          A hard stop for new instances once the month's metered spend reaches this amount. Leave empty
+          to remove.
+        </p>
+        <div className="mt-5 space-y-5">
+          {cap !== null && cap > 0 && (
+            <div className="flex items-center gap-5">
+              <Gauge value={capPct / 100} label={`${Math.round(capPct)}%`} />
+              <div className="text-small text-muted">
+                <div className="font-mono text-ink">
+                  {usd(data.month_to_date_usd)} / {usd(cap)}
+                </div>
+                <div className="mt-1">This month against your cap.</div>
+              </div>
+            </div>
+          )}
+          <form onSubmit={saveCap} className="flex items-end gap-3">
+            <Field label="Cap (USD / month)" htmlFor="cap" className="w-48">
+              <Input
+                id="cap"
                 type="number"
                 min="0"
                 step="0.01"
                 placeholder="none"
-                className="w-48"
+                className="font-mono"
                 value={capInput ?? (data.spend_cap_usd?.toString() ?? "")}
                 onChange={(e) => setCapInput(e.target.value)}
               />
-              <Button type="submit" variant="primary" loading={busy}>
-                Save cap
-              </Button>
-            </form>
-          </CardBody>
-        </Card>
-      </Reveal>
+            </Field>
+            <Button type="submit" variant="primary" loading={busy}>
+              Save cap
+            </Button>
+          </form>
+        </div>
+      </Card>
 
-      <Reveal delayMs={160}>
-        <Card>
-          <CardHeader
-            title="Weekly statements"
-            subtitle="Emailed with a payment link; settled out of band."
-            actions={
-              spendTrend.length >= 2 && (
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-[11px] text-faint">net / wk</span>
-                  <Sparkline data={spendTrend} tone="accent" ariaLabel="Net amount due per weekly statement over time" />
-                </div>
-              )
-            }
-          />
-          <CardBody className="p-0">
-            {data.invoices.length === 0 ? (
-              <p className="px-5 py-8 text-center text-sm text-muted">
-                No statements yet — your first weekly statement appears after your first billed hour.
-              </p>
-            ) : (
-              <Table className="border-0">
-                <thead>
-                  <tr>
-                    <Th>Period</Th>
-                    <Th>Usage</Th>
-                    <Th>Credits</Th>
-                    <Th>Due</Th>
-                    <Th>Status</Th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.invoices.map((inv) => (
-                    <Tr key={inv.period_start}>
-                      <Td className="text-[13px] text-muted">{dateRange(inv.period_start, inv.period_end)}</Td>
-                      <Td className="font-mono text-[13px]">{usd(inv.gross_usd)}</Td>
-                      <Td className="font-mono text-[13px] text-ok">
-                        {inv.credits_applied_usd > 0 ? "−" + usd(inv.credits_applied_usd) : "—"}
-                      </Td>
-                      <Td className="font-mono text-[13px] font-semibold">{usd(inv.net_usd)}</Td>
-                      <Td>
-                        <StatePill state={inv.status} tone={inv.status === "PAID" ? "ok" : inv.status === "VOID" ? "neutral" : "warn"} />
-                      </Td>
-                    </Tr>
-                  ))}
-                </tbody>
-              </Table>
-            )}
-          </CardBody>
-        </Card>
-      </Reveal>
+      <Card className="p-0">
+        <div className="flex flex-wrap items-start justify-between gap-4 p-6 pb-4">
+          <div>
+            <h2 className="text-h3 font-medium text-ink">Weekly statements</h2>
+            <p className="mt-1 text-small text-muted">Emailed with a payment link; settled out of band.</p>
+          </div>
+          {spendTrend.length >= 2 && (
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-[11px] text-faint">net / wk</span>
+              <Sparkline data={spendTrend} tone="amber" />
+            </div>
+          )}
+        </div>
+        {data.invoices.length === 0 ? (
+          <p className="px-6 py-8 text-center text-small text-muted">
+            No statements yet. Your first weekly statement appears after your first billed hour.
+          </p>
+        ) : (
+          <Table>
+            <THead>
+              <TR className="hover:bg-transparent">
+                <TH className="pl-6">Period</TH>
+                <TH>Usage</TH>
+                <TH>Credits</TH>
+                <TH>Due</TH>
+                <TH className="pr-6">Status</TH>
+              </TR>
+            </THead>
+            <TBody>
+              {data.invoices.map((inv) => (
+                <TR key={inv.period_start}>
+                  <TD className="pl-6 text-[13px] text-muted">{dateRange(inv.period_start, inv.period_end)}</TD>
+                  <TD className="font-mono text-[13px]">{usd(inv.gross_usd)}</TD>
+                  <TD className="font-mono text-[13px] text-ok">
+                    {inv.credits_applied_usd > 0 ? "-" + usd(inv.credits_applied_usd) : "-"}
+                  </TD>
+                  <TD className="font-mono text-[13px] font-medium">{usd(inv.net_usd)}</TD>
+                  <TD className="pr-6">
+                    <StatePill state={inv.status} />
+                  </TD>
+                </TR>
+              ))}
+            </TBody>
+          </Table>
+        )}
+      </Card>
     </>
   );
 }

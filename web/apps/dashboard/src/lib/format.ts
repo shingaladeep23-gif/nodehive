@@ -21,7 +21,7 @@ export function usd(n: number): string {
 
 export function dateRange(start: string, end: string): string {
   const f = (s: string) => new Date(s).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-  return `${f(start)} – ${f(end)}`;
+  return `${f(start)} to ${f(end)}`;
 }
 
 export function duration(totalSeconds: number): string {

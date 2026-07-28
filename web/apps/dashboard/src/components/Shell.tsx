@@ -9,12 +9,12 @@ import {
   Terminal,
   HardDrive,
 } from "lucide-react";
-import { Banner, HiveBackdrop, Logo, Spinner, cn } from "@nodehive/ui";
+import { Banner, Logo, Spinner, cn } from "@nodehive/ui";
 import { useAuth } from "../lib/auth";
 
 type IconType = ComponentType<{ className?: string }>;
 
-/** Sidebar / mobile nav entry: gradient active rail + accent icon. */
+// Sidebar / mobile nav entry: amber active rail + accent icon, hairline only.
 function NavItem({
   to,
   icon: Icon,
@@ -32,11 +32,11 @@ function NavItem({
       aria-label={compact && typeof children === "string" ? children : undefined}
       className={({ isActive }) =>
         cn(
-          "group relative flex items-center rounded-lg transition-colors duration-150",
-          compact ? "size-9 justify-center" : "gap-2.5 px-3 py-2 text-sm",
+          "group relative flex items-center rounded-control transition-colors duration-[var(--dur-base)] ease-[var(--ease-expo)]",
+          compact ? "size-9 justify-center" : "gap-2.5 px-3 py-2 text-small",
           isActive
-            ? "bg-panel-2 font-medium text-fg"
-            : "text-muted hover:bg-panel-2/60 hover:text-fg",
+            ? "bg-panel-2 font-medium text-ink"
+            : "text-muted hover:bg-panel-2 hover:text-ink",
         )
       }
     >
@@ -44,9 +44,9 @@ function NavItem({
         <>
           {!compact && (
             <span
-              aria-hidden
+              aria-hidden="true"
               className={cn(
-                "nh-gradient-bg-3 absolute inset-y-1.5 left-0 w-0.5 rounded-full transition-opacity duration-150",
+                "absolute inset-y-1.5 left-0 w-0.5 rounded-pill bg-amber transition-opacity duration-[var(--dur-base)]",
                 isActive ? "opacity-100" : "opacity-0",
               )}
             />
@@ -54,7 +54,7 @@ function NavItem({
           <Icon
             className={cn(
               "size-4 shrink-0 transition-colors",
-              isActive ? "text-accent" : "text-faint group-hover:text-muted",
+              isActive ? "text-amber-ink" : "text-faint group-hover:text-muted",
             )}
           />
           {!compact && children}
@@ -69,17 +69,21 @@ export function Shell() {
   const loc = useLocation();
 
   if (me === null) {
-    return <Spinner label="loading console…" className="min-h-screen" />;
+    return (
+      <div className="grid min-h-screen place-items-center text-muted">
+        <Spinner size={22} label="Loading console" />
+      </div>
+    );
   }
   if (!me.authenticated) {
     return <Navigate to="/signin" state={{ from: loc.pathname }} replace />;
   }
 
-  return (
-    <div className="flex min-h-screen">
-      <HiveBackdrop />
+  const signOut = () => void signout().then(() => (window.location.href = "/signin"));
 
-      <aside className="fixed inset-y-0 z-20 flex w-60 flex-col border-r border-line bg-panel/55 backdrop-blur-xl max-md:hidden">
+  return (
+    <div className="flex min-h-screen bg-canvas">
+      <aside className="fixed inset-y-0 z-20 flex w-60 flex-col border-r border-line bg-panel max-md:hidden">
         <div className="flex h-16 items-center border-b border-line px-5">
           <Logo />
         </div>
@@ -91,9 +95,7 @@ export function Shell() {
           <NavItem to="/hosts" icon={HardDrive}>My hosts</NavItem>
           {me.is_admin && (
             <>
-              <div className="px-3 pb-1 pt-6 font-mono text-[10px] font-medium uppercase tracking-widest text-faint">
-                Admin
-              </div>
+              <div className="eyebrow px-3 pb-1 pt-6">Admin</div>
               <NavItem to="/admin/hosts" icon={ShieldCheck}>Fleet</NavItem>
               <NavItem to="/admin/billing" icon={ShieldCheck}>Billing runs</NavItem>
               <NavItem to="/admin/payouts" icon={ShieldCheck}>Payouts</NavItem>
@@ -105,8 +107,8 @@ export function Shell() {
         <div className="border-t border-line p-3">
           <div className="mb-2 flex items-center gap-2.5 px-3">
             <span
-              aria-hidden
-              className="nh-gradient-bg-3 grid size-7 shrink-0 place-items-center rounded-full font-mono text-[11px] font-semibold text-accent-fg"
+              aria-hidden="true"
+              className="grid size-7 shrink-0 place-items-center rounded-pill bg-amber font-mono text-[11px] font-semibold text-on-amber"
             >
               {(me.email?.[0] ?? "?").toUpperCase()}
             </span>
@@ -116,8 +118,8 @@ export function Shell() {
           </div>
           <button
             type="button"
-            onClick={() => void signout().then(() => (window.location.href = "/signin"))}
-            className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-muted transition-colors hover:bg-panel-2/60 hover:text-fg"
+            onClick={signOut}
+            className="flex w-full cursor-pointer items-center gap-2.5 rounded-control px-3 py-2 text-small text-muted transition-colors hover:bg-panel-2 hover:text-ink"
           >
             <LogOut className="size-4 text-faint" /> Sign out
           </button>
@@ -126,7 +128,7 @@ export function Shell() {
 
       <div className="min-w-0 flex-1 md:ml-60">
         {/* Mobile top bar */}
-        <div className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line bg-panel/70 px-4 backdrop-blur-xl md:hidden">
+        <div className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line bg-panel px-4 md:hidden">
           <Logo />
           <nav className="flex items-center gap-1" aria-label="Console">
             <NavItem to="/instances" icon={Server} compact>Instances</NavItem>
@@ -136,18 +138,18 @@ export function Shell() {
             <button
               type="button"
               aria-label="Sign out"
-              onClick={() => void signout().then(() => (window.location.href = "/signin"))}
-              className="grid size-9 cursor-pointer place-items-center rounded-lg text-muted transition-colors hover:bg-panel-2/60 hover:text-fg"
+              onClick={signOut}
+              className="grid size-9 cursor-pointer place-items-center rounded-control text-muted transition-colors hover:bg-panel-2 hover:text-ink"
             >
               <LogOut className="size-4" />
             </button>
           </nav>
         </div>
 
-        <main className="mx-auto max-w-5xl px-6 py-8 max-md:px-4">
+        <main className="mx-auto max-w-5xl px-6 py-10 max-md:px-4">
           {!me.email_verified && (
             <Banner tone="warn" className="mb-6">
-              Verify your email address to create instances — check your inbox for the link.
+              Verify your email address to create instances. Check your inbox for the link.
             </Banner>
           )}
           <Outlet />

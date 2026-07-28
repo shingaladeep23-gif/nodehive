@@ -3,10 +3,12 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
 // Customer dashboard SPA. Built output is embedded in nodehive-api via go:embed
-// (controlplane/internal/server/webdist). Strict CSP (script-src 'self') — no inline scripts.
+// (controlplane/internal/server/webdist). Strict CSP (script-src 'self'): no inline scripts.
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
+    outDir: "../../../controlplane/internal/server/webdist",
+    emptyOutDir: true,
     modulePreload: { polyfill: false },
   },
   server: {

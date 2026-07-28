@@ -1,26 +1,28 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Banner, Button, Field, HiveBackdrop, Logo } from "@nodehive/ui";
+import { Banner, Button, Field, Input, Logo, SwarmField } from "@nodehive/ui";
 import { api, ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
+// Quiet swarm backdrop: the one signature moment on the auth screens.
 function AuthFrame({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
   return (
-    <div className="relative flex min-h-screen items-center justify-center px-4 py-12">
-      <HiveBackdrop />
-      <div className="w-full max-w-sm">
-        <div className="mb-7 flex flex-col items-center text-center">
-          <Logo className="[&_svg]:size-9" />
-          <p className="mt-4 text-[13px] text-muted">Raw GPU boxes. SSH in minutes.</p>
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-canvas px-4 py-16">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+        <SwarmField liveFraction={0.08} />
+      </div>
+      <div className="relative w-full max-w-sm">
+        <div className="mb-8 flex flex-col items-center text-center">
+          <Logo size={30} />
+          <p className="mt-4 text-small text-muted">Raw GPU boxes. SSH in minutes.</p>
         </div>
-        <div className="relative rounded-2xl border border-line bg-panel/70 p-7 shadow-pop backdrop-blur-xl">
-          <div
-            aria-hidden
-            className="nh-gradient-bg-3 absolute inset-x-8 -top-px h-px opacity-70"
-          />
-          <h1 className="mb-1 text-center text-lg font-semibold tracking-tight text-fg">{title}</h1>
-          {subtitle && <p className="mb-5 text-center text-[13px] text-muted">{subtitle}</p>}
-          {!subtitle && <div className="mb-5" />}
+        <div className="rounded-panel border border-line bg-panel p-7">
+          <h1 className="mb-1 text-center text-h2 font-medium tracking-[-0.015em] text-ink">{title}</h1>
+          {subtitle ? (
+            <p className="mb-6 text-center text-small text-muted">{subtitle}</p>
+          ) : (
+            <div className="mb-6" />
+          )}
           {children}
         </div>
       </div>
@@ -55,14 +57,35 @@ export function SignIn() {
     <AuthFrame title="Sign in" subtitle="Welcome back to your console.">
       <form onSubmit={submit} className="space-y-4">
         {error && <Banner tone="danger">{error}</Banner>}
-        <Field label="Email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-        <Field label="Password" type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        <Field label="Email" htmlFor="email">
+          <Input
+            id="email"
+            type="email"
+            required
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        </Field>
+        <Field label="Password" htmlFor="password">
+          <Input
+            id="password"
+            type="password"
+            required
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </Field>
         <Button type="submit" variant="primary" size="lg" loading={busy} className="w-full">
           Sign in
         </Button>
       </form>
-      <p className="mt-5 text-center text-[13px] text-muted">
-        New here? <Link className="text-accent hover:underline" to="/signup">Create an account</Link>
+      <p className="mt-6 text-center text-small text-muted">
+        New here?{" "}
+        <Link className="text-amber-ink hover:underline" to="/signup">
+          Create an account
+        </Link>
       </p>
     </AuthFrame>
   );
@@ -99,23 +122,36 @@ export function SignUp() {
     <AuthFrame title="Create your account" subtitle="Spin up a whole-GPU box in minutes. No card to start.">
       <form onSubmit={submit} className="space-y-4">
         {error && <Banner tone="danger">{error}</Banner>}
-        <Field label="Email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-        <Field
-          label="Password"
-          type="password"
-          required
-          autoComplete="new-password"
-          minLength={10}
-          hint="At least 10 characters."
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-        />
+        <Field label="Email" htmlFor="email">
+          <Input
+            id="email"
+            type="email"
+            required
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        </Field>
+        <Field label="Password" htmlFor="password" helper="At least 10 characters.">
+          <Input
+            id="password"
+            type="password"
+            required
+            autoComplete="new-password"
+            minLength={10}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </Field>
         <Button type="submit" variant="primary" size="lg" loading={busy} className="w-full">
           Sign up
         </Button>
       </form>
-      <p className="mt-5 text-center text-[13px] text-muted">
-        Already have an account? <Link className="text-accent hover:underline" to="/signin">Sign in</Link>
+      <p className="mt-6 text-center text-small text-muted">
+        Already have an account?{" "}
+        <Link className="text-amber-ink hover:underline" to="/signin">
+          Sign in
+        </Link>
       </p>
     </AuthFrame>
   );
@@ -143,12 +179,12 @@ export function VerifyEmail() {
 
   return (
     <AuthFrame title="Email verification">
-      {state === "working" && <p className="text-center text-sm text-muted">Verifying…</p>}
+      {state === "working" && <p className="text-center text-small text-muted">Verifying...</p>}
       {state === "ok" && (
         <>
           <Banner tone="ok">Your email is verified. You can create instances now.</Banner>
-          <Link to="/instances" className="mt-4 block text-center text-sm text-accent hover:underline">
-            Go to your instances →
+          <Link to="/instances" className="mt-4 block text-center text-small text-amber-ink hover:underline">
+            Go to your instances
           </Link>
         </>
       )}
@@ -159,7 +195,7 @@ export function VerifyEmail() {
   );
 }
 
-/** /activate — device-authorization approval (M4A-3): type the pairing code the
+/** /activate: device-authorization approval (M4A-3). Type the pairing code the
  *  host app displayed. */
 export function Activate() {
   const [code, setCode] = useState("");
@@ -183,24 +219,26 @@ export function Activate() {
 
   return (
     <div className="mx-auto max-w-md">
-      <h1 className="mb-2 text-xl font-semibold tracking-tight">Connect a device</h1>
-      <p className="mb-6 text-sm text-muted">
+      <h1 className="mb-2 text-h1 font-medium tracking-[-0.02em] text-ink">Connect a device</h1>
+      <p className="mb-6 text-small text-muted">
         Enter the pairing code shown by the NodeHive app on your machine.
       </p>
       {done ? (
-        <Banner tone="ok">Device approved. You can return to the app — it will continue on its own.</Banner>
+        <Banner tone="ok">Device approved. You can return to the app. It will continue on its own.</Banner>
       ) : (
-        <form onSubmit={submit} className="space-y-4 rounded-2xl border border-line bg-panel p-6">
+        <form onSubmit={submit} className="space-y-4 rounded-card border border-line bg-panel p-6">
           {error && <Banner tone="danger">{error}</Banner>}
-          <Field
-            label="Pairing code"
-            mono
-            required
-            placeholder="XXXX-XXXX"
-            autoComplete="off"
-            value={code}
-            onChange={(e) => setCode(e.target.value.toUpperCase())}
-          />
+          <Field label="Pairing code" htmlFor="code">
+            <Input
+              id="code"
+              required
+              placeholder="XXXX-XXXX"
+              autoComplete="off"
+              className="font-mono"
+              value={code}
+              onChange={(e) => setCode(e.target.value.toUpperCase())}
+            />
+          </Field>
           <Button type="submit" variant="primary" loading={busy}>
             Approve device
           </Button>

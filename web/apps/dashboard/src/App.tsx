@@ -17,10 +17,16 @@ import {
   AdminRolesPage,
 } from "./pages/admin";
 
-/** Admin surface is not advertised: non-admins get the 404-ish redirect. */
+/** Admin surface is not advertised: non-admins get the redirect. */
 function RequireAdmin() {
   const { me } = useAuth();
-  if (me === null) return <Spinner label="loading…" className="py-20" />;
+  if (me === null) {
+    return (
+      <div className="grid min-h-screen place-items-center text-muted">
+        <Spinner size={22} label="Loading" />
+      </div>
+    );
+  }
   if (!me.is_admin) return <Navigate to="/instances" replace />;
   return <Outlet />;
 }
