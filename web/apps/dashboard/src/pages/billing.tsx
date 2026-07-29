@@ -7,9 +7,7 @@ import {
   Field,
   Gauge,
   Input,
-  Reveal,
   Sparkline,
-  Spinner,
   Stat,
   Table,
   TBody,
@@ -23,6 +21,7 @@ import { dateRange, usd } from "../lib/format";
 import { usePoll } from "../lib/usePoll";
 import { PageHeader } from "../components/PageHeader";
 import { StatePill } from "../components/StatePill";
+import { SkeletonStats, SkeletonTable } from "../components/Loaders";
 
 export function BillingPage() {
   const { data, reload } = usePoll<Billing>(() => api.get<Billing>("/v1/billing"), 0);
@@ -32,9 +31,15 @@ export function BillingPage() {
 
   if (data === null) {
     return (
-      <div className="grid place-items-center py-20 text-muted">
-        <Spinner size={20} label="Loading billing" />
-      </div>
+      <>
+        <PageHeader
+          eyebrow="Account"
+          title="Billing"
+          subtitle="Billed only for reachable hours; unreachable hours are credited on your weekly statement. No card is stored before you choose to pay one."
+        />
+        <SkeletonStats count={3} />
+        <SkeletonTable rows={4} cols={5} />
+      </>
     );
   }
 
@@ -71,7 +76,7 @@ export function BillingPage() {
       />
       {error && <Banner tone="danger" className="mb-4">{error}</Banner>}
 
-      <Reveal className="mb-6 grid gap-4 sm:grid-cols-3">
+      <div className="nh-stagger mb-6 grid gap-4 sm:grid-cols-3">
         <Card>
           <Stat
             label="Month to date"
@@ -96,7 +101,7 @@ export function BillingPage() {
             deltaTone="muted"
           />
         </Card>
-      </Reveal>
+      </div>
 
       <Card className="mb-6">
         <h2 className="text-h3 font-medium text-ink">Spend cap</h2>

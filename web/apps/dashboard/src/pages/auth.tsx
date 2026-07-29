@@ -1,6 +1,6 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Banner, Button, Field, Input, Logo, SwarmField } from "@nodehive/ui";
+import { Banner, Button, Field, GLField, Input, Logo, SwarmField } from "@nodehive/ui";
 import { api, ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
@@ -8,8 +8,16 @@ import { useAuth } from "../lib/auth";
 function AuthFrame({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-canvas px-4 py-16">
+      {/* Signature backdrop: a quiet GPU flowfield. Falls back to the Canvas-2D
+          swarm when WebGL2 is unavailable, so it is never a blank box. The card
+          sits on an opaque panel, so copy stays WCAG AA regardless. */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-        <SwarmField liveFraction={0.08} />
+        <GLField
+          kind="flowfield"
+          intensity={0.5}
+          aria-hidden
+          fallback={<SwarmField liveFraction={0.08} />}
+        />
       </div>
       <div className="relative w-full max-w-sm">
         <div className="mb-8 flex flex-col items-center text-center">

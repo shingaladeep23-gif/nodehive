@@ -54,6 +54,17 @@ cookie (30 days). `401 invalid_credential` on a bad pair.
 
 Deletes the session. `200 {"status": "ok"}`.
 
+<!-- endpoint: GET /v1/me -->
+### `GET /v1/me`
+
+Session probe for the console SPA. Anonymous callers get `200
+{"authenticated": false}` (never `401`), so client-side auth checks stay
+quiet. Authenticated: `200`:
+
+```json
+{"authenticated": true, "account_id", "email", "is_admin", "role", "email_verified"}
+```
+
 <!-- endpoint: DELETE /v1/account -->
 ### `DELETE /v1/account`
 

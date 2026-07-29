@@ -1,24 +1,45 @@
 // NodeHive landing - bundled interaction module (vanilla TS, CSP-safe).
-// One entry for all five pages: mounts the signature swarm on the hero canvas
-// (index only), wires IntersectionObserver reveals, the mobile nav toggle, and
-// the copy-command button. No inline scripts, no inline styles.
+// One entry for all five pages: mounts the signature WebGL2 flowfield on the hero
+// canvas (index only, swarm is the no-WebGL2 fallback), a quiet gradientField
+// divider band, IntersectionObserver reveals (the no-scroll-timeline fallback),
+// the mobile nav toggle, and the copy-command button. No inline scripts/styles.
 
 import "@nodehive/ui/fonts";
 import "./styles.css";
+import { createGLField } from "@nodehive/ui/gl";
 import { createSwarm } from "@nodehive/ui/swarm";
 
 const prefersReduced =
   typeof window.matchMedia === "function" &&
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-// ---- Signature swarm on the hero canvas (index page carries the canvas) ----
-function mountSwarm(): void {
-  const canvas = document.getElementById("hero-swarm");
+// ---- Signature moment: WebGL2 flowfield on the hero canvas (index only) ----
+// If WebGL2 is unavailable the same canvas hosts the Canvas-2D swarm instead, so
+// there is never a blank box. A failed getContext('webgl2') leaves the canvas
+// context-free, so getContext('2d') for the swarm still succeeds.
+function mountHeroField(): void {
+  const canvas = document.getElementById("hero-field");
   if (!(canvas instanceof HTMLCanvasElement)) return;
-  createSwarm(canvas);
+  const field = createGLField(canvas, {
+    kind: "flowfield",
+    ripple: true,
+    intensity: 0.9,
+  });
+  if (!field.supported) createSwarm(canvas);
 }
 
-// ---- Reveal on scroll: add .is-revealed to [data-reveal] as it enters view ----
+// ---- Quiet gradientField divider band (ambient, no ripple, low intensity) ----
+// No fallback needed: if WebGL2 is unavailable the CSS panel background shows.
+function mountDividerField(): void {
+  const canvas = document.getElementById("divider-field");
+  if (!(canvas instanceof HTMLCanvasElement)) return;
+  createGLField(canvas, { kind: "gradientField", ripple: false, intensity: 0.3 });
+}
+
+// ---- Reveal on scroll (fallback path) ----
+// Scroll-driven CSS (.nh-reveal / [data-reveal] timelines in the stylesheet) is
+// the primary path. This IntersectionObserver is the @supports-not fallback for
+// browsers without animation-timeline; it adds .is-revealed for the CSS transition.
 function wireReveals(): void {
   const targets = Array.from(
     document.querySelectorAll<HTMLElement>("[data-reveal]"),
@@ -78,7 +99,8 @@ function wireCopy(): void {
 }
 
 function main(): void {
-  mountSwarm();
+  mountHeroField();
+  mountDividerField();
   wireReveals();
   wireNav();
   wireCopy();

@@ -8,7 +8,6 @@ import {
   Card,
   CodeBlock,
   Sparkline,
-  Spinner,
   Stat,
   Stepper,
   Table,
@@ -24,6 +23,7 @@ import { usePoll } from "../lib/usePoll";
 import { PageHeader } from "../components/PageHeader";
 import { StatePill } from "../components/StatePill";
 import { TypedConfirmModal } from "../components/TypedConfirmModal";
+import { SkeletonStats, SkeletonTable } from "../components/Loaders";
 import { pollFor } from "./instances";
 
 const STEPS = [
@@ -58,9 +58,10 @@ export function InstanceDetailPage() {
   if (error) return <Banner tone="danger">{error.message}</Banner>;
   if (!inst) {
     return (
-      <div className="grid place-items-center py-20 text-muted">
-        <Spinner size={20} label="Loading instance" />
-      </div>
+      <>
+        <SkeletonStats count={3} />
+        <SkeletonTable rows={4} cols={5} />
+      </>
     );
   }
 

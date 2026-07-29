@@ -2,19 +2,26 @@
 @import "@nodehive/ui/theme.css";
 @source "../../../packages/ui/src";
 
-/* Host app is a single hero surface: pin the swarm canvas behind content.
-   Positioning lives in a class (CSP: no inline style, strict style-src 'self'). */
-@utility nh-hero-backdrop {
-  position: fixed;
+/* The signature moment: a WebGL2 flowfield lives *behind the verdict hero* only
+   (not the whole page). These classes position the canvas and keep copy legible.
+   All positioning is class-based (CSP: strict style-src 'self', no inline style). */
+
+/* Fill the positioned hero backdrop. Both the GLField canvas and its SwarmField
+   fallback overlap here, so each is absolutely stacked rather than flowed. */
+@utility nh-fill {
+  position: absolute;
   inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  /* Fade the field toward the page edges so content stays legible. */
-  /* Mask is a pure alpha stencil; color keywords keep the fade CSP + hex clean. */
+  width: 100%;
+  height: 100%;
+}
+
+/* Soften the field toward the hero edges so the verdict text always reads AA.
+   Pure alpha stencil; color keywords keep it CSP + hardcoded-hex clean. */
+@utility nh-verdict-mask {
   -webkit-mask-image: radial-gradient(
-    120% 90% at 50% 30%,
-    black 40%,
+    130% 120% at 30% 25%,
+    black 30%,
     transparent 100%
   );
-  mask-image: radial-gradient(120% 90% at 50% 30%, black 40%, transparent 100%);
+  mask-image: radial-gradient(130% 120% at 30% 25%, black 30%, transparent 100%);
 }

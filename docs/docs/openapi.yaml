@@ -166,6 +166,26 @@ paths:
       summary: Log out
       responses:
         "200": { description: Logged out }
+  /v1/me:
+    get:
+      tags: [Auth]
+      summary: Session probe for the console SPA
+      description: Anonymous callers get 200 with authenticated=false rather than 401, so client-side auth checks stay quiet.
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  authenticated: { type: boolean }
+                  account_id: { type: string, format: uuid }
+                  email: { type: string }
+                  is_admin: { type: boolean }
+                  role: { type: string }
+                  email_verified: { type: boolean }
   /v1/account:
     delete:
       tags: [Auth]

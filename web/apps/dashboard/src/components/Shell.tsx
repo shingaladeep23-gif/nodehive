@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { Banner, Logo, Spinner, cn } from "@nodehive/ui";
 import { useAuth } from "../lib/auth";
+import { TopBar } from "./TopBar";
 
 type IconType = ComponentType<{ className?: string }>;
 
@@ -64,6 +65,17 @@ function NavItem({
   );
 }
 
+// A labelled cluster of nav items. The label is a quiet mono eyebrow so the
+// sidebar reads as grouped sections, not a flat list.
+function NavGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="space-y-0.5">
+      <div className="eyebrow px-3 pb-1.5 text-faint">{label}</div>
+      {children}
+    </div>
+  );
+}
+
 export function Shell() {
   const { me, signout } = useAuth();
   const loc = useLocation();
@@ -83,25 +95,30 @@ export function Shell() {
 
   return (
     <div className="flex min-h-screen bg-canvas">
-      <aside className="fixed inset-y-0 z-20 flex w-60 flex-col border-r border-line bg-panel max-md:hidden">
-        <div className="flex h-16 items-center border-b border-line px-5">
+      <aside className="fixed inset-y-0 z-20 flex w-64 flex-col border-r border-line bg-panel max-md:hidden">
+        <div className="flex h-14 items-center border-b border-line px-5">
           <Logo />
         </div>
-        <nav className="flex-1 space-y-0.5 overflow-y-auto p-3" aria-label="Console">
-          <NavItem to="/instances" icon={Server}>Instances</NavItem>
-          <NavItem to="/ssh-keys" icon={Terminal}>SSH keys</NavItem>
-          <NavItem to="/api-keys" icon={KeyRound}>API keys</NavItem>
-          <NavItem to="/billing" icon={CreditCard}>Billing</NavItem>
-          <NavItem to="/hosts" icon={HardDrive}>My hosts</NavItem>
+        <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-5" aria-label="Console">
+          <NavGroup label="Compute">
+            <NavItem to="/instances" icon={Server}>Instances</NavItem>
+          </NavGroup>
+          <NavGroup label="Access">
+            <NavItem to="/ssh-keys" icon={Terminal}>SSH keys</NavItem>
+            <NavItem to="/api-keys" icon={KeyRound}>API keys</NavItem>
+          </NavGroup>
+          <NavGroup label="Account">
+            <NavItem to="/billing" icon={CreditCard}>Billing</NavItem>
+            <NavItem to="/hosts" icon={HardDrive}>My hosts</NavItem>
+          </NavGroup>
           {me.is_admin && (
-            <>
-              <div className="eyebrow px-3 pb-1 pt-6">Admin</div>
+            <NavGroup label="Admin">
               <NavItem to="/admin/hosts" icon={ShieldCheck}>Fleet</NavItem>
               <NavItem to="/admin/billing" icon={ShieldCheck}>Billing runs</NavItem>
               <NavItem to="/admin/payouts" icon={ShieldCheck}>Payouts</NavItem>
               <NavItem to="/admin/roles" icon={ShieldCheck}>Roles</NavItem>
               <NavItem to="/admin/gateways" icon={ShieldCheck}>Gateways</NavItem>
-            </>
+            </NavGroup>
           )}
         </nav>
         <div className="border-t border-line p-3">
@@ -126,7 +143,10 @@ export function Shell() {
         </div>
       </aside>
 
-      <div className="min-w-0 flex-1 md:ml-60">
+      <div className="min-w-0 flex-1 md:ml-64">
+        {/* Desktop breadcrumb + session indicator. */}
+        <TopBar />
+
         {/* Mobile top bar */}
         <div className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line bg-panel px-4 md:hidden">
           <Logo />
@@ -146,7 +166,7 @@ export function Shell() {
           </nav>
         </div>
 
-        <main className="mx-auto max-w-5xl px-6 py-10 max-md:px-4">
+        <main className="mx-auto max-w-6xl px-8 py-10 max-md:px-4">
           {!me.email_verified && (
             <Banner tone="warn" className="mb-6">
               Verify your email address to create instances. Check your inbox for the link.

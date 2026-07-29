@@ -303,3 +303,339 @@
   .nav-mobile { display: none; }
   .nav-mobile.is-open { display: block; }
 }
+
+/* =========================================================================
+   Award uplift (v2): signature graphics + scroll choreography.
+   All CSS-authored (CSP-safe). Dual-path: scroll-driven where supported, the
+   JS .reveal/.is-revealed path (main.ts IntersectionObserver) as fallback.
+   ========================================================================= */
+
+@layer base {
+  /* ---- Reading-progress bar (compositor, no JS) --------------------------
+     A thin amber line at the very top, scaled by document scroll. Where
+     scroll timelines are unsupported (or reduced motion), it stays at
+     scaleX(0) and is simply invisible, a clean non-janky fallback. */
+  .progress-rail {
+    position: fixed;
+    inset: 0 0 auto 0;
+    height: 2px;
+    z-index: 60;
+    pointer-events: none;
+  }
+  .progress-fill {
+    display: block;
+    height: 100%;
+    transform-origin: left center;
+    transform: scaleX(0);
+    background-color: var(--color-amber);
+  }
+
+  /* ---- Global scroll-driven reveals -------------------------------------
+     Upgrade every existing [data-reveal] to a native scroll-driven entrance
+     without touching markup. The .reveal utility keeps opacity:0 as the base;
+     while the timeline animation runs (fill: both) it owns the property, so
+     content is hidden before entry and settled by ~32% entry. When
+     animation-timeline is unsupported this block is inert and the JS
+     IntersectionObserver fallback reveals via .is-revealed. */
+  @media (prefers-reduced-motion: no-preference) {
+    @supports (animation-timeline: view()) {
+      [data-reveal] {
+        animation: nh-reveal-up linear both;
+        animation-timeline: view();
+        animation-range: entry 0% entry 32%;
+      }
+      /* The hero sits above the fold; its timeline is already past entry on
+         load, so it rests at the final frame (no load-flash). */
+    }
+  }
+
+  /* ---- Kinetic hero headline -------------------------------------------- */
+  .hero-line {
+    display: block;
+  }
+
+  /* ---- Chapter rail (fixed 6-tick nav, named-timeline driven) ------------
+     The active chapter's tick lights amber as the section crosses the
+     viewport. Pure CSS via named view timelines; timeline-scope on <body>
+     hoists each chapter's timeline so the fixed rail (a sibling of <main>)
+     can reference it. Support for timeline-scope trails animation-timeline
+     slightly, so this is a progressive enhancement: the ticks always render
+     and remain keyboard-focusable links. */
+  .chapter-rail {
+    position: fixed;
+    left: 22px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 40;
+    display: none;
+    flex-direction: column;
+    gap: 13px;
+  }
+  @media (min-width: 1180px) {
+    .chapter-rail { display: flex; }
+  }
+  .chapter-dot {
+    display: block;
+    padding: 3px 0;
+    border-radius: var(--radius-pill);
+  }
+  .chapter-tick {
+    position: relative;
+    display: block;
+    width: 20px;
+    height: 2px;
+    border-radius: 2px;
+    background-color: var(--color-line-strong);
+    transition:
+      background-color var(--dur-fast) var(--ease-expo),
+      width var(--dur-base) var(--ease-expo);
+  }
+  .chapter-dot:hover .chapter-tick { background-color: var(--color-ink); width: 28px; }
+  .chapter-dot:focus-visible { outline: none; }
+  .chapter-dot:focus-visible .chapter-tick { background-color: var(--color-ink); width: 28px; }
+  .chapter-tick::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background-color: var(--color-amber);
+    opacity: 0;
+    transform: scaleX(0.35);
+    transform-origin: left center;
+  }
+
+  /* ---- Section divider band (quiet gradientField) ----------------------- */
+  .divider-band {
+    position: relative;
+    height: 84px;
+    overflow: hidden;
+    border-top: 1px solid var(--color-line);
+    border-bottom: 1px solid var(--color-line);
+    background-color: var(--color-panel-2);
+  }
+  .divider-band > canvas {
+    position: absolute;
+    inset: 0;
+    mask-image: linear-gradient(to right, transparent, #000 22%, #000 78%, transparent);
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 22%, #000 78%, transparent);
+  }
+
+  /* ---- Pinned stat (chapter four data beat) ----------------------------- */
+  .pin-panel {
+    align-self: start;
+  }
+  @media (min-width: 1024px) {
+    .pin-panel {
+      position: sticky;
+      top: 96px;
+    }
+  }
+  .spark-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .spark-line {
+    fill: none;
+    stroke: var(--color-amber);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .spark-base {
+    fill: none;
+    stroke: var(--color-line);
+    stroke-width: 1;
+  }
+
+  /* ---- FAQ hairline disclosure rows ------------------------------------- */
+  .faq-list > .faq-row { border-top: 1px solid var(--color-line); }
+  .faq-list > .faq-row:last-child { border-bottom: 1px solid var(--color-line); }
+  .faq-row > summary {
+    list-style: none;
+    cursor: pointer;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 20px 2px;
+    color: var(--color-ink);
+    font-size: var(--text-body);
+    transition: color var(--dur-fast) var(--ease-expo);
+  }
+  .faq-row > summary::-webkit-details-marker { display: none; }
+  .faq-row > summary::after {
+    content: "";
+    flex: none;
+    margin-top: 5px;
+    width: 8px;
+    height: 8px;
+    border-right: 1.5px solid var(--color-faint);
+    border-bottom: 1.5px solid var(--color-faint);
+    transform: rotate(45deg);
+    transition:
+      transform var(--dur-base) var(--ease-expo),
+      border-color var(--dur-fast) var(--ease-expo);
+  }
+  .faq-row[open] > summary::after { transform: rotate(-135deg); }
+  .faq-row > summary:hover { color: var(--color-amber-ink); }
+  .faq-row > summary:hover::after { border-color: var(--color-ink); }
+  .faq-row > p { padding: 0 2px 22px; }
+
+  /* ---- Hero word-rotator (one per page; CSS clip-mask cycle) -------------
+     A fixed-height window clips a vertical stack of real workload nouns; the
+     track steps through them on a timed loop. The stack's first word is the
+     resting state, so under reduced motion (loop suppressed) the caption reads
+     "good for fine-tuning" statically. Decorative: the full list is exposed to
+     assistive tech via aria-label on the parent, the visual track is hidden. */
+  .hero-uses {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 8px;
+    font-family: var(--font-mono);
+    font-size: var(--text-small);
+    color: var(--color-faint);
+  }
+  .hero-uses-label {
+    letter-spacing: 0.02em;
+  }
+  .word-rotator {
+    display: inline-block;
+    height: 1.5em;
+    overflow: hidden;
+    vertical-align: bottom;
+  }
+  .word-rotator-track {
+    display: flex;
+    flex-direction: column;
+  }
+  .word-rotator-track > span {
+    height: 1.5em;
+    line-height: 1.5em;
+    color: var(--color-amber-ink);
+  }
+
+  /* ---- Refined ink-band footer (all five pages) ------------------------- */
+  .footer-grid {
+    display: grid;
+    gap: 40px;
+    grid-template-columns: 1fr;
+  }
+  @media (min-width: 768px) {
+    .footer-grid {
+      grid-template-columns: 1.5fr 1fr;
+      align-items: start;
+    }
+  }
+  .footer-cols {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 28px;
+  }
+  .footer-head {
+    font-family: var(--font-mono);
+    font-size: var(--text-eyebrow);
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.45);
+    margin-bottom: 10px;
+  }
+  .footer-col a {
+    display: block;
+    padding: 5px 0;
+    font-size: var(--text-small);
+    color: rgba(255, 255, 255, 0.72);
+    transition: color var(--dur-fast) var(--ease-expo);
+  }
+  .footer-col a:hover { color: #fff; }
+  .footer-tag {
+    margin-top: 14px;
+    max-width: 24rem;
+    font-size: var(--text-small);
+    line-height: 1.55;
+    color: rgba(255, 255, 255, 0.6);
+  }
+  .footer-base {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-block: 22px;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    font-family: var(--font-mono);
+    font-size: var(--text-eyebrow);
+    letter-spacing: 0.08em;
+    color: rgba(255, 255, 255, 0.5);
+  }
+
+  /* ---- Appendix spec panel (hairline spec grid) ------------------------- */
+  .spec-grid {
+    display: grid;
+    gap: 0;
+  }
+  .spec-row {
+    display: grid;
+    grid-template-columns: 8rem 1fr;
+    gap: 16px;
+    padding: 12px 0;
+    border-top: 1px solid var(--color-line);
+    font-size: var(--text-small);
+  }
+  .spec-row:first-child { border-top: 0; }
+  .spec-key {
+    font-family: var(--font-mono);
+    color: var(--color-muted);
+  }
+  .spec-val {
+    color: var(--color-ink);
+  }
+}
+
+/* Word-rotator loop. Five stacked words (last duplicates the first) so the
+   reset from bottom back to top is visually seamless. Compositor transform. */
+@keyframes nh-rotate-words {
+  0%, 15%   { transform: translateY(0); }
+  20%, 35%  { transform: translateY(-1.5em); }
+  40%, 55%  { transform: translateY(-3em); }
+  60%, 75%  { transform: translateY(-4.5em); }
+  80%, 100% { transform: translateY(-6em); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .word-rotator-track {
+    animation: nh-rotate-words 9s var(--ease-expo) infinite;
+  }
+}
+
+/* =========================================================================
+   Named view timelines for the chapter rail. Kept outside @layer base so the
+   timeline declarations are never demoted below Tailwind utilities. Wrapped in
+   reduced-motion + @supports so nothing animates until motion is supported and
+   accepted; the fixed rail resolves the names via <body> timeline-scope.
+   ========================================================================= */
+@keyframes nh-tick-lit {
+  0%   { opacity: 0; transform: scaleX(0.35); }
+  50%  { opacity: 1; transform: scaleX(1); }
+  100% { opacity: 0; transform: scaleX(0.35); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    body {
+      timeline-scope: --ch1, --ch2, --ch3, --ch4, --ch5, --ch6;
+    }
+    #ch1 { view-timeline: --ch1 block; }
+    #ch2 { view-timeline: --ch2 block; }
+    #ch3 { view-timeline: --ch3 block; }
+    #ch4 { view-timeline: --ch4 block; }
+    #ch5 { view-timeline: --ch5 block; }
+    #ch6 { view-timeline: --ch6 block; }
+
+    .tick-1::after { animation: nh-tick-lit linear both; animation-timeline: --ch1; animation-range: entry 55% exit 45%; }
+    .tick-2::after { animation: nh-tick-lit linear both; animation-timeline: --ch2; animation-range: entry 55% exit 45%; }
+    .tick-3::after { animation: nh-tick-lit linear both; animation-timeline: --ch3; animation-range: entry 55% exit 45%; }
+    .tick-4::after { animation: nh-tick-lit linear both; animation-timeline: --ch4; animation-range: entry 55% exit 45%; }
+    .tick-5::after { animation: nh-tick-lit linear both; animation-timeline: --ch5; animation-range: entry 55% exit 45%; }
+    .tick-6::after { animation: nh-tick-lit linear both; animation-timeline: --ch6; animation-range: entry 55% exit 45%; }
+  }
+}

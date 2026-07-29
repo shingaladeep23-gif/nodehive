@@ -10,14 +10,13 @@ import {
   Wrench,
 } from "lucide-react";
 import {
+  Badge,
   Banner,
   Button,
   Card,
   Eyebrow,
+  GLField,
   Logo,
-  Panel,
-  Reveal,
-  Skeleton,
   StatusTag,
   Stepper,
   SwarmField,
@@ -43,6 +42,7 @@ const VERDICT: Record<
     icon: typeof Sparkles;
     tag: StatusState;
     tagText: string;
+    ready: boolean;
   }
 > = {
   READY: {
@@ -51,6 +51,7 @@ const VERDICT: Record<
     icon: Sparkles,
     tag: "ok",
     tagText: "Ready",
+    ready: true,
   },
   NEEDS_SETUP: {
     eyebrow: "Almost there",
@@ -58,6 +59,7 @@ const VERDICT: Record<
     icon: Wrench,
     tag: "warn",
     tagText: "Setup needed",
+    ready: false,
   },
   REJECT: {
     eyebrow: "Not this machine",
@@ -65,10 +67,11 @@ const VERDICT: Record<
     icon: TriangleAlert,
     tag: "danger",
     tagText: "Not supported",
+    ready: false,
   },
 };
 
-// A host capability fact rendered as a clean status row.
+// A host capability fact rendered as a hairline matrix row (tri-state aware).
 function FactRow({
   label,
   known = true,
@@ -87,10 +90,12 @@ function FactRow({
     text = "Unknown";
   }
   return (
-    <div className="flex items-center justify-between gap-4 border-b border-line py-3 last:border-b-0">
+    <div className="grid grid-cols-[1fr_auto] items-center gap-4 border-b border-line py-3.5 last:border-b-0">
       <div className="min-w-0">
         <div className="text-body text-ink">{label}</div>
-        {detail && <div className="text-small text-muted">{detail}</div>}
+        {detail && (
+          <div className="truncate font-mono text-small text-muted">{detail}</div>
+        )}
       </div>
       <StatusTag state={state}>{text}</StatusTag>
     </div>
@@ -153,13 +158,7 @@ export function App() {
   const discrete = adapters.filter((a) => !a.integrated);
 
   return (
-    <div className="relative min-h-screen">
-      <SwarmField
-        className="nh-hero-backdrop"
-        nodeCount={44}
-        liveFraction={0.1}
-      />
-
+    <div className="relative min-h-screen bg-canvas">
       <div className="relative z-10 mx-auto max-w-3xl px-6 py-10 sm:py-14">
         <header className="mb-12 flex items-center justify-between">
           <Logo />
@@ -168,11 +167,11 @@ export function App() {
           </Button>
         </header>
 
-        <Reveal as="section" className="mb-10">
+        <section className="mb-10">
           <Eyebrow bracket className="mb-4 text-amber-ink">
             Host compatibility
           </Eyebrow>
-          <h1 className="text-display text-ink">
+          <h1 className="nh-kinetic text-display text-ink">
             Turn your gaming PC into a NodeHive host.
           </h1>
           <p className="mt-4 max-w-xl text-body text-muted">
@@ -180,12 +179,16 @@ export function App() {
             serve GPU instances. Nothing is installed, and nothing on your
             machine is changed.
           </p>
-        </Reveal>
+        </section>
 
         {running && (
-          <div className="space-y-4">
-            <Skeleton className="h-28 rounded-panel" />
-            <Skeleton className="h-40 rounded-card" />
+          <div className="space-y-6" aria-busy="true" aria-live="polite">
+            <div className="h-44 animate-pulse rounded-panel border border-line bg-panel-2" />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="h-36 animate-pulse rounded-card border border-line bg-panel-2" />
+              <div className="h-36 animate-pulse rounded-card border border-line bg-panel-2" />
+            </div>
+            <div className="h-52 animate-pulse rounded-card border border-line bg-panel-2" />
           </div>
         )}
 
@@ -198,79 +201,118 @@ export function App() {
 
         {!running && v && cfg && (
           <div className="space-y-6">
-            {/* Verdict hero */}
-            <Reveal>
-              <Panel className="flex items-start gap-5">
+            {/* ── Signature moment: flowfield-backed verdict hero ── */}
+            <section className="nh-reveal relative overflow-hidden rounded-panel border border-line bg-panel">
+              <div
+                className="nh-verdict-mask pointer-events-none absolute inset-0"
+                aria-hidden="true"
+              >
+                <GLField
+                  kind="flowfield"
+                  intensity={0.6}
+                  aria-hidden
+                  className="nh-fill"
+                  fallback={
+                    <SwarmField
+                      className="nh-fill"
+                      nodeCount={40}
+                      liveFraction={0.1}
+                      aria-hidden
+                    />
+                  }
+                />
+              </div>
+
+              <div className="relative z-10 flex items-start gap-5 p-8 sm:p-10">
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "grid size-12 shrink-0 place-items-center rounded-card border border-line",
-                    v.verdict === "READY" ? "bg-amber text-on-amber" : "bg-panel-2 text-muted",
+                    "grid size-14 shrink-0 place-items-center rounded-card border",
+                    cfg.ready
+                      ? "border-amber bg-amber text-on-amber"
+                      : "border-line bg-panel-2 text-muted",
                   )}
                 >
-                  <cfg.icon size={22} strokeWidth={1.75} />
+                  <cfg.icon size={26} strokeWidth={1.75} />
                 </span>
                 <div className="min-w-0">
-                  <div className="mb-2 flex flex-wrap items-center gap-3">
+                  <div className="mb-3 flex flex-wrap items-center gap-3">
                     <span className="eyebrow text-muted">{cfg.eyebrow}</span>
-                    <StatusTag state={cfg.tag}>{cfg.tagText}</StatusTag>
+                    {cfg.ready && <Badge tone="amber">Earning ready</Badge>}
+                  </div>
+                  <div className="mb-3">
+                    <StatusTag state={cfg.tag} className="text-body">
+                      {cfg.tagText}
+                    </StatusTag>
                   </div>
                   <h2 className="text-h1 text-ink">{cfg.title}</h2>
-                  <p className="mt-2 text-body text-muted">{v.verdict_label}</p>
+                  <p className="mt-2 max-w-lg text-body text-muted">
+                    {v.verdict_label}
+                  </p>
                   {v.collect_error && (
                     <p className="mt-3 text-small text-warn">
                       The check ran with limited access: {v.collect_error}
                     </p>
                   )}
                 </div>
-              </Panel>
-            </Reveal>
+              </div>
+            </section>
 
-            {/* Guided fixes */}
+            {/* ── Guided fixes: one path to ready ── */}
             {blockers.length > 0 && (
-              <Reveal>
+              <section className="nh-reveal">
                 <Card>
                   <div className="mb-1 flex items-center gap-2">
                     <Wrench size={16} strokeWidth={1.75} className="text-amber-ink" />
-                    <h3 className="text-h3 text-ink">How to get this PC ready</h3>
+                    <h3 className="text-h3 text-ink">Your path to ready</h3>
                   </div>
-                  <p className="mb-5 text-small text-muted">
+                  <p className="mb-6 max-w-xl text-small text-muted">
                     Work through these in order. Run the check again after each
                     one. There is no need to do them all at once.
                   </p>
-                  <div className="space-y-5">
-                    {blockers.map((b, i) => (
-                      <div
-                        key={b.code + i}
-                        className="rounded-card border border-line bg-panel-2 p-5"
-                      >
-                        <div className="mb-3 flex flex-wrap items-center gap-3">
-                          <StatusTag
-                            state={b.fix === "none" ? "danger" : "warn"}
-                          >
-                            {b.fix_label}
+                  <Stepper
+                    current={0}
+                    steps={blockers.map((b) => ({
+                      label: (
+                        <span className="flex flex-wrap items-center gap-2.5">
+                          <span>{b.fix_label}</span>
+                          <StatusTag state={b.fix === "none" ? "danger" : "warn"}>
+                            {b.fix === "none" ? "Cannot fix here" : "Fixable"}
                           </StatusTag>
                           <span className="tnum font-mono text-eyebrow uppercase tracking-[0.18em] text-faint">
                             {b.code}
                           </span>
+                        </span>
+                      ),
+                      description: (
+                        <div className="mt-1">
+                          <p className="text-body text-ink">{b.detail}</p>
+                          {b.steps.length > 0 && (
+                            <ol className="mt-3 space-y-2">
+                              {b.steps.map((s, si) => (
+                                <li
+                                  key={si}
+                                  className="flex gap-3 text-small text-muted"
+                                >
+                                  <span className="tnum shrink-0 font-mono text-faint">
+                                    {si + 1}.
+                                  </span>
+                                  <span>{s}</span>
+                                </li>
+                              ))}
+                            </ol>
+                          )}
                         </div>
-                        <p className="mb-4 text-body text-ink">{b.detail}</p>
-                        {b.steps.length > 0 && (
-                          <Stepper
-                            current={b.steps.length}
-                            steps={b.steps.map((s) => ({ label: s }))}
-                          />
-                        )}
-                      </div>
-                    ))}
-                  </div>
+                      ),
+                    }))}
+                  />
                 </Card>
-              </Reveal>
+              </section>
             )}
 
-            {/* Detected graphics */}
+            {/* ── Detected graphics ── */}
             {adapters.length > 0 && (
-              <Reveal>
+              <section className="nh-reveal">
                 <Card>
                   <div className="mb-1 flex items-center gap-2">
                     <Cpu size={16} strokeWidth={1.75} className="text-amber-ink" />
@@ -281,28 +323,31 @@ export function App() {
                       ? "The discrete GPU below is what renters pay to use."
                       : "No dedicated GPU was found. A discrete GPU is what earns."}
                   </p>
-                  <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="nh-stagger grid gap-4 sm:grid-cols-2">
                     {adapters.map((a, i) => (
                       <div
                         key={a.model + i}
                         className={cn(
-                          "rounded-card border p-5",
-                          a.integrated
-                            ? "border-line bg-panel-2"
-                            : "border-line-strong bg-panel-2",
+                          "rounded-card border bg-panel-2 p-5",
+                          a.dda_assignable ? "border-line-strong" : "border-line",
                         )}
                       >
-                        <div className="mb-3 flex flex-wrap items-center gap-2">
-                          <span className="text-body font-medium text-ink">
-                            {a.model}
-                          </span>
-                          <StatusTag
-                            state={a.dda_assignable ? "ok" : "idle"}
-                          >
+                        <div className="mb-4 flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            {a.brand && (
+                              <div className="text-eyebrow uppercase tracking-[0.14em] text-faint">
+                                {a.brand}
+                              </div>
+                            )}
+                            <div className="text-body font-medium text-ink">
+                              {a.model}
+                            </div>
+                          </div>
+                          <StatusTag state={a.dda_assignable ? "ok" : "idle"}>
                             {a.dda_assignable ? "Assignable" : a.kind}
                           </StatusTag>
                         </div>
-                        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 font-mono text-small text-muted">
+                        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 font-mono text-small">
                           {a.vram_mb > 0 && (
                             <div>
                               <dt className="text-faint">VRAM</dt>
@@ -330,11 +375,11 @@ export function App() {
                     ))}
                   </div>
                 </Card>
-              </Reveal>
+              </section>
             )}
 
-            {/* Host capability facts */}
-            <Reveal>
+            {/* ── Host capability matrix (hairline, tri-state) ── */}
+            <section className="nh-reveal">
               <Card>
                 <div className="mb-4 flex items-center gap-2">
                   <MonitorCheck size={16} strokeWidth={1.75} className="text-amber-ink" />
@@ -364,11 +409,11 @@ export function App() {
                   value={v.host.iommu_active}
                 />
               </Card>
-            </Reveal>
+            </section>
 
-            {/* Notes */}
+            {/* ── Notes ── */}
             {notes.length > 0 && (
-              <Reveal>
+              <section className="nh-reveal">
                 <Card>
                   <div className="mb-4 flex items-center gap-2">
                     <ShieldCheck size={16} strokeWidth={1.75} className="text-amber-ink" />
@@ -389,10 +434,10 @@ export function App() {
                     ))}
                   </ul>
                 </Card>
-              </Reveal>
+              </section>
             )}
 
-            {/* Actions */}
+            {/* ── Actions ── */}
             <div className="flex flex-wrap gap-3 pb-8 pt-2">
               <Button
                 variant="primary"

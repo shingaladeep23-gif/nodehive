@@ -2,13 +2,10 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Plus, Server } from "lucide-react";
 import {
-  AnimatedNumber,
   Banner,
   Button,
   Card,
   EmptyState,
-  Spinner,
-  Stat,
   StatusTag,
   Table,
   TBody,
@@ -17,11 +14,13 @@ import {
   THead,
   TR,
 } from "@nodehive/ui";
-import { api, type InstanceSummary } from "../lib/api";
+import { api, type Billing, type InstanceSummary } from "../lib/api";
 import { ageStr, shortID } from "../lib/format";
 import { usePoll } from "../lib/usePoll";
 import { PageHeader } from "../components/PageHeader";
 import { StatePill } from "../components/StatePill";
+import { Telemetry } from "../components/Telemetry";
+import { SkeletonStats, SkeletonTable } from "../components/Loaders";
 
 const TRANSITIONAL = new Set(["REQUESTED", "SCHEDULED", "PROVISIONING", "DELETING"]);
 
@@ -40,12 +39,26 @@ export function InstancesPage() {
     return rows;
   }, interval);
 
+  // Calm, load-once billing read for the telemetry instrument (same /v1/billing
+  // contract as the Billing page; not part of the instances poll cadence).
+  const { data: billing } = usePoll<Billing>(() => api.get<Billing>("/v1/billing"), 0);
+
   const active = useMemo(() => data?.filter((r) => r.state !== "DESTROYED") ?? [], [data]);
   const destroyed = useMemo(() => data?.filter((r) => r.state === "DESTROYED") ?? [], [data]);
   const running = useMemo(() => active.filter((r) => r.state === "RUNNING"), [active]);
   const reachable = useMemo(
     () => running.filter((r) => r.host_reachable).length,
     [running],
+  );
+
+  const spendTrend = useMemo(
+    () =>
+      billing
+        ? [...billing.invoices]
+            .sort((a, b) => a.period_start.localeCompare(b.period_start))
+            .map((i) => i.net_usd)
+        : [],
+    [billing],
   );
 
   return (
@@ -69,9 +82,10 @@ export function InstancesPage() {
       />
       {error && <Banner tone="danger" className="mb-4">{error.message}</Banner>}
       {data === null ? (
-        <div className="grid place-items-center py-20 text-muted">
-          <Spinner size={20} label="Loading instances" />
-        </div>
+        <>
+          <SkeletonStats count={4} />
+          <SkeletonTable rows={4} cols={5} />
+        </>
       ) : active.length === 0 ? (
         <EmptyState
           icon={Server}
@@ -85,23 +99,18 @@ export function InstancesPage() {
         />
       ) : (
         <>
-          <div className="mb-6 grid gap-3 sm:grid-cols-3">
-            <Card>
-              <Stat label="Active" value={<AnimatedNumber value={active.length} />} />
-            </Card>
-            <Card>
-              <Stat label="Running" value={<AnimatedNumber value={running.length} />} />
-            </Card>
-            <Card>
-              <Stat
-                label="Reachable now"
-                value={<AnimatedNumber value={reachable} />}
-                delta="these accrue billing"
-                deltaTone="muted"
-              />
-            </Card>
-          </div>
-          <Card className="p-0">
+          <Telemetry
+            monthToDate={billing?.month_to_date_usd ?? 0}
+            creditBalance={billing?.credit_balance_usd ?? 0}
+            cap={billing?.spend_cap_usd ?? null}
+            spendTrend={spendTrend}
+            reachable={reachable}
+            running={running.length}
+            active={active.length}
+            live={reachable > 0}
+            pending={billing === null}
+          />
+          <Card className="nh-reveal p-0">
             <Table>
               <THead>
                 <TR className="hover:bg-transparent">

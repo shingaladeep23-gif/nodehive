@@ -9,7 +9,6 @@ import {
   Field,
   Input,
   Modal,
-  Spinner,
   Table,
   TBody,
   TD,
@@ -22,14 +21,7 @@ import { api, ApiError, type APIKey, type SSHKey } from "../lib/api";
 import { ageStr } from "../lib/format";
 import { usePoll } from "../lib/usePoll";
 import { PageHeader } from "../components/PageHeader";
-
-function Loading({ label }: { label: string }) {
-  return (
-    <div className="grid place-items-center py-20 text-muted">
-      <Spinner size={20} label={label} />
-    </div>
-  );
-}
+import { SkeletonTable } from "../components/Loaders";
 
 export function SSHKeysPage() {
   const { data, reload } = usePoll<SSHKey[]>(() => api.get<SSHKey[]>("/v1/ssh-keys"), 0);
@@ -79,7 +71,7 @@ export function SSHKeysPage() {
         }
       />
       {data === null ? (
-        <Loading label="Loading keys" />
+        <SkeletonTable rows={3} cols={4} />
       ) : data.length === 0 ? (
         <EmptyState
           icon={Terminal}
@@ -225,7 +217,7 @@ export function APIKeysPage() {
       </form>
 
       {data === null ? (
-        <Loading label="Loading keys" />
+        <SkeletonTable rows={3} cols={4} />
       ) : data.length === 0 ? (
         <EmptyState icon={KeyRound} title="No API keys" body="Create one to use the /v1 API from scripts." />
       ) : (

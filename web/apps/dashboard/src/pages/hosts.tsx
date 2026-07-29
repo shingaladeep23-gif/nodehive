@@ -11,10 +11,8 @@ import {
   Field,
   Input,
   Modal,
-  Reveal,
   Select,
   Sparkline,
-  Spinner,
   Stat,
   Table,
   TBody,
@@ -29,6 +27,7 @@ import { usePoll } from "../lib/usePoll";
 import { PageHeader } from "../components/PageHeader";
 import { StatePill } from "../components/StatePill";
 import { TypedConfirmModal } from "../components/TypedConfirmModal";
+import { SkeletonStats, SkeletonTable } from "../components/Loaders";
 
 export function HostsPage() {
   const nav = useNavigate();
@@ -80,7 +79,7 @@ export function HostsPage() {
       />
 
       {data && data.length > 0 && (
-        <div className="mb-6 grid gap-3 sm:grid-cols-3">
+        <div className="nh-stagger mb-6 grid gap-3 sm:grid-cols-3">
           <Card>
             <Stat label="Hosts" value={<AnimatedNumber value={data.length} />} />
           </Card>
@@ -104,9 +103,7 @@ export function HostsPage() {
       )}
 
       {data === null ? (
-        <div className="grid place-items-center py-20 text-muted">
-          <Spinner size={20} label="Loading hosts" />
-        </div>
+        <SkeletonTable rows={4} cols={5} />
       ) : data.length === 0 ? (
         <EmptyState
           icon={HardDrive}
@@ -333,9 +330,10 @@ export function HostDetailPage() {
   if (error) return <Banner tone="danger">{error.message}</Banner>;
   if (!host) {
     return (
-      <div className="grid place-items-center py-20 text-muted">
-        <Spinner size={20} label="Loading host" />
-      </div>
+      <>
+        <SkeletonStats count={3} />
+        <SkeletonTable rows={4} cols={4} />
+      </>
     );
   }
 
@@ -382,7 +380,7 @@ export function HostDetailPage() {
       />
       {actionErr && <Banner tone="danger" className="mb-4">{actionErr}</Banner>}
 
-      <Reveal className="mb-6 grid gap-4 sm:grid-cols-3">
+      <div className="nh-stagger mb-6 grid gap-4 sm:grid-cols-3">
         <Card>
           <Stat label="Active instances" value={host.active_instances} />
         </Card>
@@ -410,7 +408,7 @@ export function HostDetailPage() {
             sparkTone="amber"
           />
         </Card>
-      </Reveal>
+      </div>
 
       <Card className="p-0">
         <div className="p-6 pb-4">

@@ -11,7 +11,6 @@ import {
   Input,
   Modal,
   Select,
-  Spinner,
   Stat,
   StatusTag,
   Table,
@@ -34,11 +33,14 @@ import { ageStr, duration, usd } from "../lib/format";
 import { usePoll } from "../lib/usePoll";
 import { PageHeader } from "../components/PageHeader";
 import { StatePill } from "../components/StatePill";
+import { SkeletonTable } from "../components/Loaders";
 
+// Designed loading placeholder for the admin data surfaces (label kept for the
+// call sites; the shimmer table itself carries the "still loading" signal).
 function Loading({ label }: { label: string }) {
   return (
-    <div className="grid place-items-center py-20 text-muted">
-      <Spinner size={20} label={label} />
+    <div aria-label={label} aria-busy="true">
+      <SkeletonTable rows={5} cols={5} />
     </div>
   );
 }
@@ -79,7 +81,7 @@ export function AdminHostsPage() {
       {error && <Banner tone="danger" className="mb-4">{error.message}</Banner>}
       {actionErr && <Banner tone="danger" className="mb-4">{actionErr}</Banner>}
       {data && data.length > 0 && (
-        <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="nh-stagger mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Card>
             <Stat label="Hosts" value={<AnimatedNumber value={data.length} />} />
           </Card>
