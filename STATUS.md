@@ -1,7 +1,7 @@
 # NodeHive — Goals, Progress, Distance to Production
 
-Date: 2026-07-09 · Owner: founder · Sources: PRD_V2 (RATIFIED), UNIFIED_DESIGN (BINDING),
-design/execution/master-plan-market-ready.md, fresh repo state at commit `198ef1b`.
+Date: 2026-07-29 · Owner: founder · Sources: PRD_V2 (RATIFIED), UNIFIED_DESIGN (BINDING),
+design/execution/master-plan-market-ready.md, fresh repo state at commit `5ce3539` (main).
 This is a status snapshot, not a spec — where it disagrees with the truth chain, the truth chain wins.
 
 ---
@@ -39,7 +39,7 @@ honestly stated ceiling (a skilled host can inspect a running VM; we say so ever
 |---|---|
 | Control-plane monolith: auth (argon2id, sessions, API keys, email verify), instance FSM, scheduler with placement/quota/disk budget, command queue, sweepers, event seam | ✅ **DONE** — tested vs real Postgres per merge |
 | Host agent (Linux): enroll, heartbeat, CREATE/DELETE/REBOOT pipelines, journal + crash recovery, orphan reconciler with mass-orphan cap, nftables isolation (2-table, H4/H5/H6), WireGuard watch, image sync, installer | ✅ **DONE** |
-| Gateway (WireGuard VPS, static DNAT port blocks 20000–59999) | ✅ scripts + runbooks done — **not yet provisioned** (needs Hetzner account) |
+| Gateway (WireGuard VPS, static DNAT port blocks 20000–59999): auto-peering, session accounting (conntrack-based hours/join/disconnect), generation-gated `/gateway/peers` | ✅ **software COMPLETE + live-proven** 2026-07-12/14 — only needs a gateway VPS provisioned (Hetzner account, 1B.1) to run in production |
 | VM stack: domain XML, cloud-init, golden-image **build script** | ✅ done / ⚠️ **no published image artifact yet** (needs build host + R2) |
 | Wire contract frozen + mockhived protocol fixture + TE-0 e2e suite in CI | ✅ **DONE** — CI green on main |
 | Alerter (edge-triggered events → email, dead-man switch) | ✅ **DONE** |
@@ -49,10 +49,18 @@ honestly stated ceiling (a skilled host can inspect a running VM; we say so ever
 
 | Requirement | Status |
 |---|---|
-| Customer dashboard (§2.8): auth, instances, create+disclosure, SSH/API keys, fingerprints, reboot, typed-confirm delete, admin fleet view | ✅ **DONE** (1A.1, commit `5e14046`) |
-| Marketing site nodehive.io (landing/pricing/hosts/terms, locked honesty copy, publish gates) | ✅ **BUILT** (1A.2, commit `198ef1b`) — publish blocked on B1/B5 sign-off + Cloudflare account |
+| Customer dashboard (§2.8): auth, instances, create+disclosure, SSH/API keys, fingerprints, reboot, typed-confirm delete, admin fleet view, Telemetry KPI panel (sparklines/gauges/animated counts, real data) | ✅ **DONE** — rebuilt 2026-07-28/29 on "The Living Hive" design system (commit `5ce3539`) |
+| Marketing site nodehive.io (landing/pricing/hosts/start-hosting/terms, locked honesty copy, publish gates) | ✅ **BUILT** — rebuilt on Living Hive + shared WebGL2 shader layer (`glField`) and native scroll-driven motion, 2026-07-28 — publish blocked on B1/B5 sign-off + Cloudflare account |
+| Host app (compatibility-checker SPA, embedded in `nodehive-hostapp`) | ✅ **BUILT** — rebuilt on Living Hive, same design pass |
 | Docs site (quickstart, SSH/fingerprints, lifecycle, durability, customer /v1 reference) | ✅ **BUILT** (1A.2) — same deploy gate |
-| Copy honesty machinery (banned-claims grep, verbatim locks, /v1 docs-sync) — all in CI | ✅ **DONE** |
+| Copy honesty machinery (banned-claims grep, verbatim locks, /v1 docs-sync) — all in CI | ✅ **DONE** — doc-sync gap (`GET /v1/me` missing from api.md/openapi.yaml) found + fixed 2026-07-29 |
+
+**Frontend design history**: the visual system has iterated several times since 1A.1/1A.2
+(blue → "Night Hive" black+amber, rejected as "vibe-coded" → storytelling landing → current
+**"The Living Hive" — Clinical Light + amber**, a light theme with one amber accent, plus a
+shared hand-rolled WebGL2 shader field and CSS `animation-timeline` scroll motion, applied
+across all 3 apps). Contracts (CSP `script-src 'self'`, locked copy, banned-word gates,
+hostapp's `<meta name="nh-token">`) held through every iteration.
 
 ### C. Proof on real substrate (the existential risks)
 
@@ -69,7 +77,7 @@ honestly stated ceiling (a skilled host can inspect a running VM; we say so ever
 | GPU detection + host qualification tooling (gpudetect, hostcheck) — cross-compiles for Windows in CI | ✅ **DONE** |
 | Desktop host app shell (nodehive-hostapp, pure-Go local-web) | ✅ **built + ran live** 2026-07-04 (shell only) |
 | M4A-1 Windows agent core (service shell, DPAPI store, wire-identical enroll/heartbeat) | ✅ **DONE + live-proven** 2026-07-10 (real laptop enrolled: DRAINING, heartbeats, GTX 1050 registered, honest preflight blockers, DPAPI resume across restart) |
-| M4A-2 VM lifecycle on Hyper-V (hvshim, winnet, wgwin) | ❌ NOT BUILT (GPU half gated on M4A-0) |
+| M4A-2 VM lifecycle on Hyper-V (hvshim, winnet, wgwin) | 🟡 **command-builder layer built + unit-tested** (`hvshim`/`winnet`/`wincmd` mirror the proven Linux `virtshim`/`netshim` pattern — pure `[]wincmd.Cmd` builders, no I/O); **the `//go:build windows` exec layer that actually runs them is still the one real unbuilt gap** — `agent_windows.go` wires stub structs (`stubs_windows.go`) that return `errM4A2` for every mutating call. This is the top engineering priority once M4A-0 hardware exists; software wiring can be fixture-tested without hardware, but live Hyper-V validation cannot start until then |
 | M4A-3 self-serve host backend (`/v1/hosts`, device auth, review queue) — shared with Linux self-serve | ✅ **DONE** 2026-07-10 (self-serve enroll + quota + structural approval gate + RFC-8628 device auth + /activate; e2e-proven incl. serving a real instance) |
 | M4A-4 full onboarding/monitor desktop app · M4A-5 signed self-update + Windows go-live gate | ❌ NOT BUILT |
 
