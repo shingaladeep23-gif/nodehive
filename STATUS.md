@@ -112,6 +112,7 @@ hostapp's `<meta name="nh-token">`) held through every iteration.
 | Pricing sign-off (B1) + final ToS/AUP (B5) — publish gates are already mechanized in the repo | ❌ open (1B.6) |
 | India entity registration (prerequisite for payment rails) | ❌ open |
 | Hardware for TE-1b (bare-metal Linux box) and M4A-0 (Windows box with a passable GPU) | ❌ open |
+| Code-signing certificate for the Electron host app (`desktop/nodehive-host`) — unsigned installers trip SmartScreen | ❌ open |
 
 ---
 
