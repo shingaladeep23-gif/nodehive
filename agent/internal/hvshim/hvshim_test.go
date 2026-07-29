@@ -28,8 +28,8 @@ func TestCreateVMSequence(t *testing.T) {
 		"New-VM -Name nh-019 -Generation 2",
 		"-MemoryStartupBytes 17179869184",
 		"Set-VMProcessor -VMName nh-019 -Count 8",
-		"-DynamicMemoryEnabled $false",              // fixed RAM, no ballooning
-		"Add-VMDvdDrive -VMName nh-019",             // cloud-init seed
+		"-DynamicMemoryEnabled $false",                          // fixed RAM, no ballooning
+		"Add-VMDvdDrive -VMName nh-019",                         // cloud-init seed
 		"-SecureBootTemplate MicrosoftUEFICertificateAuthority", // Linux boots
 	} {
 		if !strings.Contains(joined, want) {
@@ -87,14 +87,14 @@ func TestMapState(t *testing.T) {
 		want string
 		ok   bool
 	}{
-		"Running":  {"running", true},
-		"Off":      {"shut off", true},
-		"Saved":    {"shut off", true},
-		"Paused":   {"shut off", true},
+		"Running":   {"running", true},
+		"Off":       {"shut off", true},
+		"Saved":     {"shut off", true},
+		"Paused":    {"shut off", true},
 		" Running ": {"running", true}, // trimmed
-		"Starting": {"", false},        // transitional -> caller re-polls
-		"Stopping": {"", false},
-		"weird":    {"", false},
+		"Starting":  {"", false},       // transitional -> caller re-polls
+		"Stopping":  {"", false},
+		"weird":     {"", false},
 	}
 	for in, exp := range cases {
 		got, ok := MapState(in)
@@ -106,5 +106,20 @@ func TestMapState(t *testing.T) {
 	// so reconciler.go's `== "running"` check works unchanged on Windows.
 	if s, _ := MapState("Running"); s != "running" {
 		t.Fatalf("reconciler contract broken: %q", s)
+	}
+}
+
+func TestSeedISOScript(t *testing.T) {
+	got := SeedISOScript(`C:\nh\instances\nh-019\seed.iso`, `C:\nh\instances\nh-019\user-data`, `C:\nh\instances\nh-019\meta-data`)
+	for _, want := range []string{
+		"$fsi.VolumeName = 'cidata'", // cloud-init's NoCloud datasource requires this exact label
+		"Copy-Item 'C:\\nh\\instances\\nh-019\\user-data' (Join-Path $stage 'user-data')",
+		"Copy-Item 'C:\\nh\\instances\\nh-019\\meta-data' (Join-Path $stage 'meta-data')",
+		"[NHIso]::Create('C:\\nh\\instances\\nh-019\\seed.iso'",
+		"Remove-Item $stage -Recurse -Force", // staging dir must not leak per-CREATE temp files
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("SeedISOScript missing %q in:\n%s", want, got)
+		}
 	}
 }

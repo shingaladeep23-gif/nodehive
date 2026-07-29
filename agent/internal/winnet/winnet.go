@@ -34,6 +34,9 @@ const (
 	Subnet  = "192.168.122.0/24"
 	HostIP  = "192.168.122.1"
 	natName = "nodehive-nat"
+	// SwitchName is the one internal vSwitch a Windows host builds (SetupSwitch)
+	// and every guest attaches to (hvshim.VMSpec.SwitchName).
+	SwitchName = "nodehive0"
 )
 
 // SetupSwitch returns the one-time base-network sequence: an internal vSwitch,

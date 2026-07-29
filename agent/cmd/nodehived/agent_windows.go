@@ -1,15 +1,19 @@
 //go:build windows
 
-// Windows entry (M4A-1): nodehived.exe as a LocalSystem Windows Service (or a
-// console process for dev). Reuses the Go core verbatim — wire, enroll (DPAPI
-// store), heartbeat, journal, executor, reconciler — with the VM/network
-// backends stubbed until hvshim/winnet/wgwin (M4A-2): a Windows node enrolls,
-// heartbeats and reports GPU + readiness wire-identically to a Linux host,
-// and the winpreflight virt_backend_missing entry keeps it un-gateable.
+// Windows entry (M4A-1/M4A-2): nodehived.exe as a LocalSystem Windows Service
+// (or a console process for dev). Reuses the Go core verbatim — wire, enroll
+// (DPAPI store), heartbeat, journal, executor, reconciler. The VM/network
+// backends are real (hvshim.Exec/winnet.Exec, fixture-tested but unproven on
+// real Hyper-V — no M4A-0 hardware yet); the SSH probe and the WireGuard
+// tunnel remain stubbed until wgwin ships, so the winpreflight
+// virt_backend_missing entry still keeps a Windows node un-gateable: it
+// enrolls, heartbeats, and reports GPU + readiness wire-identically to a
+// Linux host, but CREATE can't reach ssh-ready without a tunnel.
 //
-// M4A-2 handoffs recorded here: real wg_pubkey at (re-)register once wgwin
-// exists; a Windows attestation vocabulary (the nft-specific report is
-// honestly omitted — legal pre-#5 wire shape); handshake age from winipcfg.
+// Remaining handoffs recorded here: real wg_pubkey at (re-)register once
+// wgwin exists; a Windows attestation vocabulary (the nft-specific report is
+// honestly omitted — legal pre-#5 wire shape); handshake age from winipcfg;
+// live Hyper-V validation of hvshim/winnet once M4A-0 hardware exists.
 package main
 
 import (
@@ -35,10 +39,13 @@ import (
 	"nodehive/agent/internal/executor"
 	"nodehive/agent/internal/gpudetect"
 	"nodehive/agent/internal/heartbeat"
+	"nodehive/agent/internal/hvshim"
 	"nodehive/agent/internal/imagesync"
 	"nodehive/agent/internal/journal"
 	"nodehive/agent/internal/pipeline"
 	"nodehive/agent/internal/reconciler"
+	"nodehive/agent/internal/run"
+	"nodehive/agent/internal/winnet"
 	"nodehive/agent/internal/winpreflight"
 	"nodehive/agent/internal/winstore"
 	"nodehive/agent/internal/wire"
@@ -172,9 +179,22 @@ func runWindows(ctx context.Context, cfgPath string) {
 		log.Printf("nodehived: imagesync at startup: %v", err)
 	}
 
+	// The internal vSwitch + NAT every guest attaches to (winnet.SetupSwitch).
+	// One-time base network, tolerant of "already exists" on a restart — the
+	// same idempotent-bootstrap posture as the Linux agent's libvirt `default`
+	// network, which virsh net-start also treats as already-satisfied.
+	for _, c := range winnet.SetupSwitch(winnet.SwitchName) {
+		name, args := c.Argv()
+		if _, _, err := run.Exec(ctx, name, args...); err != nil {
+			log.Printf("nodehived: base network setup (tolerated if already present): %v", err)
+		}
+	}
+	virt := &hvshim.Exec{Run: run.Exec, SwitchName: winnet.SwitchName}
+	net := winnet.NewExec(run.Exec, cfg.WGInterface)
+
 	var authRevoked atomic.Bool
 	deps := pipeline.Deps{
-		Virt: winVirtStub{}, Net: winNetStub{}, Probe: winProbeStub{}, J: j, Cfg: cfg,
+		Virt: virt, Net: net, Probe: winProbeStub{}, J: j, Cfg: cfg,
 		ImageOK:        sync.IsOK,
 		ImagePath:      sync.Path,
 		DiskFree:       func() (float64, error) { f, _, err := disk.Usage(cfg.StateDir); return f, err },
@@ -188,7 +208,7 @@ func runWindows(ctx context.Context, cfgPath string) {
 		Client: client,
 		Sources: heartbeat.Sources{
 			AgentVersion: agentVersion,
-			RunningVMs:   winVirtStub{}.runningVMs,
+			RunningVMs:   func(ctx context.Context) ([]string, error) { return virt.ListDomains(ctx, true) },
 			// No WireGuard tunnel until wgwin (M4A-2): report the same
 			// never-handshaked sentinel wgwatch uses, so the host is honestly
 			// unreachable (R-17) rather than accidentally "fresh".
@@ -206,9 +226,11 @@ func runWindows(ctx context.Context, cfgPath string) {
 	}
 
 	rec := &reconciler.Reconciler{
-		Virt: winVirtStub{}, Net: winNetStub{}, Probe: winProbeStub{}, J: j, Cfg: cfg,
-		// No isolation table exists, but the Virt stub makes VMs impossible, so
-		// there are no tenants to protect yet; winnet's real audit lands in M4A-2.
+		Virt: virt, Net: net, Probe: winProbeStub{}, J: j, Cfg: cfg,
+		// F-HA-2's audit asserts the nft isolation table exists; Windows Firewall
+		// rules are the eventual analogue (Open Risk #3, winnet.go's doc comment)
+		// but aren't wired yet — honest no-op, not a false "healthy" claim about a
+		// nft table that was never Windows's isolation mechanism to begin with.
 		AuditBase: func(context.Context) error { return nil },
 		Deps:      deps, Now: time.Now,
 	}

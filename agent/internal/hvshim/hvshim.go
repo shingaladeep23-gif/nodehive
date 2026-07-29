@@ -43,8 +43,17 @@ type VMSpec struct {
 // Torito bootable), so Gen2 firmware falls through to the VHD — no boot-order
 // juggling needed.
 func CreateVM(s VMSpec) []wincmd.Cmd {
+	cmds := []wincmd.Cmd{wincmd.PS("New-VHD", "-Path", s.VHDPath, "-ParentPath", s.ParentVHDPath, "-Differencing")}
+	return append(cmds, DefineVM(s)...)
+}
+
+// DefineVM is CreateVM minus the differencing-disk step: the VHD at
+// s.VHDPath is assumed to already exist. This is what the exec layer's
+// DefineValidate calls — the pipeline's own "overlay" step (pipeline.Virt.
+// QemuImgOverlay) already created the differencing disk one step earlier, so
+// DefineValidate must not repeat New-VHD against a path that's already there.
+func DefineVM(s VMSpec) []wincmd.Cmd {
 	return []wincmd.Cmd{
-		wincmd.PS("New-VHD", "-Path", s.VHDPath, "-ParentPath", s.ParentVHDPath, "-Differencing"),
 		wincmd.PS("New-VM", "-Name", s.Name, "-Generation", "2",
 			"-MemoryStartupBytes", fmt.Sprint(s.RAMBytes),
 			"-VHDPath", s.VHDPath, "-SwitchName", s.SwitchName),
@@ -121,4 +130,54 @@ func MapState(hyperV string) (state string, ok bool) {
 	default:
 		return "", false // Starting/Stopping/Saving/… — transitional or unknown
 	}
+}
+
+// SeedISOScript returns the single PowerShell statement that builds a
+// cloud-init NoCloud seed ISO (volume label "cidata", containing exactly
+// user-data + meta-data at its root — nothing else, so cloud-init's datasource
+// scan doesn't pick up stray files) from userDataPath/metaDataPath, written to
+// isoPath. Windows ships no cloud-localds; this drives the in-box IMAPI2FS COM
+// API instead. Verified end-to-end on a live Windows box (built, mounted,
+// label + file contents read back correctly) — the one piece of this package
+// that needed runtime proof rather than just unit coverage, since IMAPI2FS's
+// ImageStream is a raw COM IStream with no .NET Read overload PowerShell can
+// call directly; the embedded NHIso.Create C# helper (added once via
+// Add-Type) is the marshalling shim that makes the byte copy possible at all.
+func SeedISOScript(isoPath, userDataPath, metaDataPath string) string {
+	const helper = `if (-not ('NHIso' -as [type])) { Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+public class NHIso {
+  public static void Create(string path, object streamObj, int blockSize, int totalBlocks) {
+    var stream = (IStream)streamObj;
+    var fs = new FileStream(path, FileMode.Create, FileAccess.Write);
+    var buf = new byte[blockSize];
+    IntPtr pcbRead = Marshal.AllocHGlobal(sizeof(int));
+    try {
+      for (int i = 0; i < totalBlocks; i++) {
+        stream.Read(buf, blockSize, pcbRead);
+        fs.Write(buf, 0, blockSize);
+      }
+    } finally {
+      Marshal.FreeHGlobal(pcbRead);
+    }
+    fs.Flush();
+    fs.Close();
+  }
+}
+'@ }`
+	return helper + "; " +
+		"$stage = (Join-Path $env:TEMP ([System.Guid]::NewGuid())); " +
+		"New-Item -ItemType Directory -Path $stage | Out-Null; " +
+		"Copy-Item " + wincmd.Quote(userDataPath) + " (Join-Path $stage 'user-data'); " +
+		"Copy-Item " + wincmd.Quote(metaDataPath) + " (Join-Path $stage 'meta-data'); " +
+		"$fsi = New-Object -ComObject IMAPI2FS.MsftFileSystemImage; " +
+		"$fsi.VolumeName = 'cidata'; " +
+		"$fsi.FileSystemsToCreate = 3; " +
+		"$fsi.Root.AddTree($stage, $false); " +
+		"$result = $fsi.CreateResultImage(); " +
+		"[NHIso]::Create(" + wincmd.Quote(isoPath) + ", $result.ImageStream, 2048, $result.TotalBlocks); " +
+		"Remove-Item $stage -Recurse -Force"
 }
