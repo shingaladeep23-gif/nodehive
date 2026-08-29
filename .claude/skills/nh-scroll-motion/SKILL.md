@@ -1,6 +1,6 @@
 ---
 name: nh-scroll-motion
-description: CSP-safe motion system for NodeHive — native CSS scroll-driven animations (animation-timeline scroll()/view(), named timelines, staggering), kinetic/variable typography, and crafted micro-interactions, all authored in stylesheets with zero inline styles and zero motion libraries (no Framer/GSAP/motion). Use when adding entrances, scroll choreography, hover/press microstates, or headline motion under a strict `style-src 'self'` CSP.
+description: NodeHive scroll/motion system — native CSS scroll-driven animations (animation-timeline scroll()/view(), named timelines, staggering) as the default/fallback layer, PLUS GSAP ScrollTrigger + Lenis (via `@nodehive/ui/motion`) for cinematic scroll-scrubbed choreography on the landing flagship (Phase 0, 2026-07-29 — `style-src` now permits `unsafe-inline` for this). Use when adding entrances, scroll choreography, hover/press microstates, or headline motion.
 metadata:
   author: nodehive
   version: "1.0.0"
@@ -16,18 +16,25 @@ thread, ship 0 KB of JS, and are pure CSS** — so they satisfy `style-src 'self
 styles and no libraries. This replaces the old IntersectionObserver reveal approach with smooth,
 scroll-linked motion.
 
-## Rules
+## Rules (updated for the GSAP/Lenis stack, Phase 0)
 
-- **No motion libraries.** No framer-motion, motion/react, GSAP, anime. They inject inline
-  styles → CSP violation. Everything here is authored CSS classes + `@keyframes` in the
-  bundled stylesheet.
-- **CSS-first.** Use `animation-timeline: view()` for entrances, `scroll()` for progress, named
-  timelines for cross-element choreography. Reach for JS (an existing `Reveal`/`SplitReveal`
-  component using IntersectionObserver + a class toggle) ONLY as the `@supports not` fallback.
+- **CSS scroll-driven animations stay the default and the fallback.** Most entrances/microstates
+  across all three surfaces should still be `animation-timeline` CSS — 0 KB JS, compositor-only,
+  and correct for dashboard/hostapp's restrained motion budget.
+- **GSAP `ScrollTrigger` + Lenis are now approved, scoped to landing's flagship scroll-scrubbed
+  choreography** (pinned per-chapter camera moves through `hiveScene`, cinematic transitions CSS
+  `animation-timeline` can't express). Import via `@nodehive/ui/motion`
+  (`ensureGsapScrollTrigger()`, `createSmoothScroll()`) — that module is the one place
+  `ScrollTrigger` gets registered and Lenis gets wired to GSAP's ticker, so it's done once,
+  consistently. Do not hand-roll a second GSAP/Lenis init elsewhere.
+- **Every GSAP-driven scroll effect keeps a CSS-only fallback path** for `@supports not
+  (animation-timeline: view())` browsers or when GSAP fails to initialize — the CSS version below
+  is that fallback, not a discarded first draft.
 - **Progressive enhancement + reduced motion are mandatory**, wrapped so nothing moves by
-  default until motion is both supported and accepted.
+  default until motion is both supported and accepted. This applies identically to GSAP timelines
+  — gate `createSmoothScroll()`/ScrollTrigger pins behind a `prefers-reduced-motion` check.
 - **Compositor-only properties.** Animate `opacity` and `transform` (translate/scale/rotate).
-  Never animate layout (width/height/top/left) in scroll-linked motion.
+  Never animate layout (width/height/top/left) in scroll-linked motion, CSS or GSAP.
 
 ## Entrance reveals (replaces IntersectionObserver reveals)
 
@@ -126,8 +133,12 @@ to ONE per page.
 
 ## QA gates
 
-- `grep -rIn 'style=' src` = 0; no `framer|gsap|motion` in `package.json` or imports.
-- With reduced motion ON: no entrance animation runs; content is visible and static.
+- `grep -rIn '<script' src` = 0 (script-src stays locked). Inline `style=` from GSAP/three.js is
+  now CSP-legal — the old `grep 'style=' src` = 0 gate no longer applies.
+- `gsap`/`lenis` usage is confined to landing's flagship scroll choreography and `@nodehive/ui/
+  motion`'s single init point — not sprinkled ad hoc across dashboard/hostapp microstates, which
+  stay CSS-first per the restrained motion budget below.
+- With reduced motion ON: no entrance animation runs (CSS or GSAP); content is visible and static.
 - With `animation-timeline` unsupported (Safari < 18): JS `Reveal` fallback still reveals content.
 - Motion budget: no more than one "hero" kinetic moment + one word-rotator per page; everything
   else is sub-200ms microstate. Restraint reads as premium; density reads as vibecoded.

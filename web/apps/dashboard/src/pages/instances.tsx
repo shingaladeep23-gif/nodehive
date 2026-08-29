@@ -130,12 +130,15 @@ export function InstancesPage() {
                       </Link>
                     </TD>
                     <TD>
-                      <div className="flex items-center gap-2">
+                      {/* One pill, not two: "running" + a separate "unreachable" chip
+                          made the ambiguous case (is it up or not?) require reading
+                          two labels. A single compound state removes the parsing
+                          step — one glance, one unmistakable answer. */}
+                      {r.state === "RUNNING" && !r.host_reachable ? (
+                        <StatusTag state="warn">running · unreachable</StatusTag>
+                      ) : (
                         <StatePill state={r.state} />
-                        {r.state === "RUNNING" && !r.host_reachable && (
-                          <StatePill state="UNREACHABLE" />
-                        )}
-                      </div>
+                      )}
                     </TD>
                     <TD className="font-mono text-[13px] text-muted">{r.instance_type}</TD>
                     <TD className="font-mono text-[13px] text-muted">{r.ssh_port ?? "-"}</TD>

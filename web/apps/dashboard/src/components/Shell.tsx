@@ -1,6 +1,9 @@
 import type { ComponentType, ReactNode } from "react";
-import { NavLink, Outlet, Navigate, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet, Navigate, useLocation } from "react-router-dom";
 import {
+  Activity,
+  Banknote,
+  Coins,
   CreditCard,
   KeyRound,
   LogOut,
@@ -21,19 +24,24 @@ function NavItem({
   icon: Icon,
   children,
   compact,
+  end,
 }: {
   to: string;
   icon: IconType;
   children?: ReactNode;
   compact?: boolean;
+  /** Match this path exactly — needed for section roots like `/host`, which
+   *  would otherwise stay active across every child route. */
+  end?: boolean;
 }) {
   return (
     <NavLink
       to={to}
+      end={end}
       aria-label={compact && typeof children === "string" ? children : undefined}
       className={({ isActive }) =>
         cn(
-          "group relative flex items-center rounded-control transition-colors duration-[var(--dur-base)] ease-[var(--ease-expo)]",
+          "group relative flex items-center rounded-control transition-colors duration-[var(--dur-fast)] ease-[var(--ease-expo)]",
           compact ? "size-9 justify-center" : "gap-2.5 px-3 py-2 text-small",
           isActive
             ? "bg-panel-2 font-medium text-ink"
@@ -47,7 +55,7 @@ function NavItem({
             <span
               aria-hidden="true"
               className={cn(
-                "absolute inset-y-1.5 left-0 w-0.5 rounded-pill bg-amber transition-opacity duration-[var(--dur-base)]",
+                "absolute inset-y-1.5 left-0 w-0.5 rounded-pill bg-amber transition-opacity duration-[var(--dur-fast)]",
                 isActive ? "opacity-100" : "opacity-0",
               )}
             />
@@ -76,9 +84,41 @@ function NavGroup({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/**
+ * The console serves two different people who are often the same person: the
+ * one renting a GPU and the one lending one out. Rather than interleave both
+ * jobs in a single nav, each gets its own front door and this switch moves
+ * between them. Mode is derived from the URL, so a deep link lands in the
+ * right console without any stored state.
+ */
+function ModeSwitch({ hosting }: { hosting: boolean }) {
+  const seg = (active: boolean) =>
+    cn(
+      "flex items-center justify-center gap-1.5 rounded-control px-2 py-1.5 text-[12px] transition-colors duration-[var(--dur-fast)]",
+      active ? "bg-panel font-medium text-ink" : "text-muted hover:text-ink",
+    );
+  return (
+    <div
+      className="mx-3 mb-5 grid grid-cols-2 gap-1 rounded-control bg-panel-2 p-1"
+      role="group"
+      aria-label="Console mode"
+    >
+      <Link to="/instances" aria-current={!hosting ? "page" : undefined} className={seg(!hosting)}>
+        <Server className={cn("size-3.5", !hosting ? "text-amber-ink" : "text-faint")} />
+        Renting
+      </Link>
+      <Link to="/host" aria-current={hosting ? "page" : undefined} className={seg(hosting)}>
+        <HardDrive className={cn("size-3.5", hosting ? "text-amber-ink" : "text-faint")} />
+        Hosting
+      </Link>
+    </div>
+  );
+}
+
 export function Shell() {
   const { me, signout } = useAuth();
   const loc = useLocation();
+  const hosting = loc.pathname.startsWith("/host");
 
   if (me === null) {
     return (
@@ -100,17 +140,28 @@ export function Shell() {
           <Logo />
         </div>
         <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-5" aria-label="Console">
-          <NavGroup label="Compute">
-            <NavItem to="/instances" icon={Server}>Instances</NavItem>
-          </NavGroup>
-          <NavGroup label="Access">
-            <NavItem to="/ssh-keys" icon={Terminal}>SSH keys</NavItem>
-            <NavItem to="/api-keys" icon={KeyRound}>API keys</NavItem>
-          </NavGroup>
-          <NavGroup label="Account">
-            <NavItem to="/billing" icon={CreditCard}>Billing</NavItem>
-            <NavItem to="/hosts" icon={HardDrive}>My hosts</NavItem>
-          </NavGroup>
+          <ModeSwitch hosting={hosting} />
+          {hosting ? (
+            <NavGroup label="Hosting">
+              <NavItem to="/host" icon={Activity} end>Overview</NavItem>
+              <NavItem to="/host/machines" icon={HardDrive}>Machines</NavItem>
+              <NavItem to="/host/earnings" icon={Coins}>Earnings</NavItem>
+              <NavItem to="/host/payouts" icon={Banknote}>Payouts</NavItem>
+            </NavGroup>
+          ) : (
+            <>
+              <NavGroup label="Compute">
+                <NavItem to="/instances" icon={Server}>Instances</NavItem>
+              </NavGroup>
+              <NavGroup label="Access">
+                <NavItem to="/ssh-keys" icon={Terminal}>SSH keys</NavItem>
+                <NavItem to="/api-keys" icon={KeyRound}>API keys</NavItem>
+              </NavGroup>
+              <NavGroup label="Account">
+                <NavItem to="/billing" icon={CreditCard}>Billing</NavItem>
+              </NavGroup>
+            </>
+          )}
           {me.is_admin && (
             <NavGroup label="Admin">
               <NavItem to="/admin/hosts" icon={ShieldCheck}>Fleet</NavItem>
@@ -151,10 +202,21 @@ export function Shell() {
         <div className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line bg-panel px-4 md:hidden">
           <Logo />
           <nav className="flex items-center gap-1" aria-label="Console">
-            <NavItem to="/instances" icon={Server} compact>Instances</NavItem>
-            <NavItem to="/billing" icon={CreditCard} compact>Billing</NavItem>
-            <NavItem to="/hosts" icon={HardDrive} compact>My hosts</NavItem>
-            <NavItem to="/ssh-keys" icon={Terminal} compact>SSH keys</NavItem>
+            {hosting ? (
+              <>
+                <NavItem to="/host" icon={Activity} compact end>Overview</NavItem>
+                <NavItem to="/host/machines" icon={HardDrive} compact>Machines</NavItem>
+                <NavItem to="/host/earnings" icon={Coins} compact>Earnings</NavItem>
+                <NavItem to="/instances" icon={Server} compact>Switch to renting</NavItem>
+              </>
+            ) : (
+              <>
+                <NavItem to="/instances" icon={Server} compact>Instances</NavItem>
+                <NavItem to="/billing" icon={CreditCard} compact>Billing</NavItem>
+                <NavItem to="/ssh-keys" icon={Terminal} compact>SSH keys</NavItem>
+                <NavItem to="/host" icon={HardDrive} compact end>Switch to hosting</NavItem>
+              </>
+            )}
             <button
               type="button"
               aria-label="Sign out"

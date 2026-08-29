@@ -79,6 +79,27 @@ func (e *Exec) ListDomains(ctx context.Context, runningOnly bool) ([]string, err
 	return doms, nil
 }
 
+// DomIfAddr satisfies probe.DomIfAddrFunc (WGWIN-1 §3.1) — the Hyper-V
+// analogue of `virsh domifaddr`, the R-23 cross-check that stops
+// WaitSSHReady trusting a guest-reported address that doesn't match what
+// the host itself reserved. Do not drop this check even though Hyper-V's
+// query shape differs from libvirt's (Kelly's brief §3.1): an unreserved
+// address is a spoof signal here exactly as much as it is on Linux.
+func (e *Exec) DomIfAddr(ctx context.Context, domain string) (string, error) {
+	stmt := "(Get-VMNetworkAdapter -VMName " + wincmd.Quote(domain) +
+		").IPAddresses | Where-Object { $_ -notmatch ':' }" // IPv4 only, matching vmIP's shape
+	out, err := e.runOne(ctx, wincmd.Raw(stmt))
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if ip := strings.TrimSpace(line); ip != "" {
+			return ip, nil // first IPv4 address; a guest has exactly one NIC
+		}
+	}
+	return "", nil // no address yet — WaitSSHReady's caller treats this as "keep polling"
+}
+
 // domainXML is the minimal subset of templates.RenderDomainXML's output this
 // adapter needs. pipeline.Create (OS-agnostic) always renders full libvirt
 // XML and hands DefineValidate its path; on Windows there is no libvirt to

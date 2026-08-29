@@ -147,7 +147,9 @@ export function BillingPage() {
             <h2 className="text-h3 font-medium text-ink">Weekly statements</h2>
             <p className="mt-1 text-small text-muted">Emailed with a payment link; settled out of band.</p>
           </div>
-          {spendTrend.length >= 2 && (
+          {/* Two points can only draw a straight line, which reads as a trend
+              without being one. Wait for a third week. */}
+          {spendTrend.length >= 3 && (
             <div className="flex items-center gap-2">
               <span className="font-mono text-[11px] text-faint">net / wk</span>
               <Sparkline data={spendTrend} tone="amber" />

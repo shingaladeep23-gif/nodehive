@@ -24,10 +24,33 @@ export function dateRange(start: string, end: string): string {
   return `${f(start)} to ${f(end)}`;
 }
 
+// Named month, never a numeric locale format: "04/07/2026" is 4 July to a host
+// in Pune and 7 April to one in Austin, and the date we paid someone is not a
+// thing to leave them guessing about.
+export function dateStr(d: string | Date): string {
+  return new Date(d).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+export function dateTimeStr(d: string | Date): string {
+  return new Date(d).toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 export function duration(totalSeconds: number): string {
   const h = Math.floor(totalSeconds / 3600);
   const m = Math.floor((totalSeconds % 3600) / 60);
-  if (h > 0) return `${h}h ${m}m`;
+  // A whole-hour total reads as "41h", not "41h 0m" — the trailing zero is
+  // noise in a column of billed time.
+  if (h > 0) return m > 0 ? `${h}h ${m}m` : `${h}h`;
   if (m > 0) return `${m}m`;
   return `${totalSeconds}s`;
 }

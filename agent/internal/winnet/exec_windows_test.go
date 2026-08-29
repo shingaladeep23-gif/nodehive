@@ -12,9 +12,10 @@ import (
 )
 
 type fakePS struct {
-	calls     []string
-	portproxy string // canned `netsh ... show v4tov4` output
-	wgIP      string
+	calls        []string
+	portproxy    string // canned `netsh ... show v4tov4` output
+	wgIP         string
+	firewallList string // canned `Get-NetFirewallRule ...DisplayName` output
 }
 
 func (f *fakePS) run(ctx context.Context, name string, args ...string) (string, string, error) {
@@ -28,8 +29,46 @@ func (f *fakePS) run(ctx context.Context, name string, args ...string) (string, 
 			return "10.8.0.1", "", nil
 		}
 		return f.wgIP, "", nil
+	case strings.Contains(cmd, "Get-NetFirewallRule"):
+		return f.firewallList, "", nil
 	}
 	return "", "", nil
+}
+
+// SEC-WIN-1: AuditBase must actually query and verify, not just exist.
+func TestExecAuditBasePassesWhenAllRulesPresent(t *testing.T) {
+	f := &fakePS{firewallList: strings.Join(IsolationRuleNames, "\n")}
+	e := NewExec(f.run, "wg0")
+	if err := e.AuditBase(context.Background()); err != nil {
+		t.Fatalf("complete rule set must pass: %v", err)
+	}
+	found := false
+	for _, c := range f.calls {
+		if strings.Contains(c, "Get-NetFirewallRule") && strings.Contains(c, "NodeHive Guest Isolation") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("AuditBase must query the isolation group: %v", f.calls)
+	}
+}
+
+func TestExecAuditBaseFailsOnRemovedRule(t *testing.T) {
+	var partial []string
+	for _, n := range IsolationRuleNames {
+		if n != "NodeHive-H4-Block-ICMPv4" {
+			partial = append(partial, n)
+		}
+	}
+	f := &fakePS{firewallList: strings.Join(partial, "\n")}
+	e := NewExec(f.run, "wg0")
+	err := e.AuditBase(context.Background())
+	if err == nil {
+		t.Fatal("a removed rule must fail AuditBase, got nil — this is the no-op AuditBase used to hide")
+	}
+	if !strings.Contains(err.Error(), "NodeHive-H4-Block-ICMPv4") {
+		t.Errorf("error must name the missing rule: %v", err)
+	}
 }
 
 func TestExecAddInstancePortConflict(t *testing.T) {

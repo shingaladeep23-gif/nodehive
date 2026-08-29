@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/argon2"
@@ -36,6 +37,39 @@ const (
 
 var ErrWeakPassword = errors.New("weak_password")
 
+// argonMaxConcurrent bounds simultaneous argon2 hashing. Every hash allocates
+// argonMemoryKiB (64 MiB), and POST /v1/auth/login runs one per attempt for any
+// existing email — with no bound, an unauthenticated caller could drive the API
+// to OOM (~200 concurrent attempts ≈ 12.8 GiB) and take /agent/heartbeat and
+// /gateway/peers down with it. Cap the peak at argonMaxConcurrent * 64 MiB and
+// let the rest queue; a legitimate login is unaffected.
+const argonMaxConcurrent = 4
+
+var argonSem = make(chan struct{}, argonMaxConcurrent)
+
+// argonKey is argon2.IDKey behind the concurrency bound.
+func argonKey(pw, salt []byte, t, m uint32, p uint8, keyLen uint32) []byte {
+	argonSem <- struct{}{}
+	defer func() { <-argonSem }()
+	return argon2.IDKey(pw, salt, t, m, p, keyLen)
+}
+
+// dummyHash is a real argon2id hash of a fixed string, computed once on first
+// use so the cost is not paid at import time.
+var dummyHash = sync.OnceValue(func() string {
+	h, err := HashPassword("nodehive-login-timing-equalizer")
+	if err != nil {
+		panic(err) // a fixed literal above MinPasswordLen cannot be weak
+	}
+	return h
+})
+
+// DummyVerify burns the same argon2 work a real VerifyPassword would and
+// discards the result. Call it on the account-not-found login path: without it
+// an unknown email returns in ~1 ms while a known one takes ~50-100 ms, which
+// turns POST /v1/auth/login into a user-enumeration oracle.
+func DummyVerify(pw string) { _ = VerifyPassword(dummyHash(), pw) }
+
 // HashPassword returns an encoded argon2id hash, or ErrWeakPassword below the floor.
 func HashPassword(pw string) (string, error) {
 	if len(pw) < MinPasswordLen {
@@ -45,7 +79,7 @@ func HashPassword(pw string) (string, error) {
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
 	}
-	key := argon2.IDKey([]byte(pw), salt, argonTime, argonMemoryKiB, argonThreads, argonKeyLen)
+	key := argonKey([]byte(pw), salt, argonTime, argonMemoryKiB, argonThreads, argonKeyLen)
 	return fmt.Sprintf("$argon2id$v=19$m=%d,t=%d,p=%d$%s$%s",
 		argonMemoryKiB, argonTime, argonThreads,
 		base64.RawStdEncoding.EncodeToString(salt),
@@ -71,7 +105,7 @@ func VerifyPassword(encoded, pw string) bool {
 	if err != nil {
 		return false
 	}
-	got := argon2.IDKey([]byte(pw), salt, t, m, p, uint32(len(want)))
+	got := argonKey([]byte(pw), salt, t, m, p, uint32(len(want)))
 	return subtle.ConstantTimeCompare(got, want) == 1
 }
 

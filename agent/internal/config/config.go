@@ -44,6 +44,26 @@ type Config struct {
 	// key. Absent = no auto-update (default).
 	UpdateManifestURL string `yaml:"update_manifest_url"`
 	UpdatePubKey      string `yaml:"update_pubkey"`
+	// TunnelManaged (WIN-1) says whether the AGENT owns the WireGuard tunnel.
+	//
+	// THE ZERO VALUE IS THE SAFE VALUE, and that is the whole point. Every host
+	// enrolled before WIN-1 has no such key in its agent.yaml, so it loads as
+	// false and the agent will never rewrite a wg0.conf it did not create —
+	// which on Linux the installer did, and hand-verified during founder
+	// pairing (R-21). Rewriting it from server-supplied values could take a
+	// working production host offline, and the agent would have done it to
+	// itself. So: false = read the tunnel, never write it.
+	//
+	// true is for wgwin (Windows), where the agent genuinely is the only thing
+	// that can bring the tunnel up. It is deliberately NOT set by the Linux
+	// installer even on fresh installs, because there the installer still owns
+	// wg0.conf.
+	//
+	// Deployment-ordering hazard, called out because config.Load uses
+	// KnownFields(true): an agent.yaml containing tunnel_managed will HARD-FAIL
+	// to load on any agent binary older than WIN-1. Never write this key to a
+	// host until its binary is new enough.
+	TunnelManaged bool `yaml:"tunnel_managed"`
 }
 
 func Load(path string) (Config, error) {

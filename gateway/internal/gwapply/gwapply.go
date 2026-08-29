@@ -49,6 +49,9 @@ func WireGuardPeers(iface string, peers []Peer) [][]string {
 	return out
 }
 
+// NftTable is the dynamic DNAT table name. Exported so gatewayd uses the identical name.
+const NftTable = "nodehive_gw_dnat"
+
 // NftRuleset renders the gateway's nft DNAT table: each public port is
 // destination-NAT'd to the host's WG IP (same port; the host re-DNATs to the
 // guest). Deterministic (sorted by port). This is the whole table — the gateway
@@ -58,7 +61,7 @@ func NftRuleset(wgIface string, dnats []DNAT) string {
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].PublicPort < sorted[j].PublicPort })
 	var b strings.Builder
 	b.WriteString("# Managed by NodeHive gatewayd — do not edit by hand.\n")
-	b.WriteString("table inet nodehive_gw {\n")
+	b.WriteString("table inet " + NftTable + " {\n")
 	b.WriteString("  chain prerouting {\n")
 	b.WriteString("    type nat hook prerouting priority dstnat;\n")
 	for _, d := range sorted {

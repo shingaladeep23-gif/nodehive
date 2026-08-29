@@ -104,8 +104,12 @@ Follow the `dataviz` skill's system, mapped onto our tokens:
 ## Definition of done (per surface)
 
 - [ ] One signature moment; effects rationed; whitespace generous.
-- [ ] Type/color/spacing use tokens only; `grep '#[0-9a-f]{3,6}' src` clean; `grep 'style=' src` = 0.
-- [ ] No motion libs; reduced-motion + no-webgl2 + no-scroll-timeline fallbacks all verified.
+- [ ] Type/color/spacing use tokens only; `grep '#[0-9a-f]{3,6}' src` clean.
+- [ ] `grep '<script' src` = 0 (script-src stays locked). Inline `style=` is CSP-legal as of
+      Phase 0 (2026-07-29, `style-src 'unsafe-inline'`) — that old gate no longer applies.
+- [ ] Motion libs (gsap/lenis/three via `@nodehive/ui/motion`+`/scene`) scoped to their approved
+      surfaces — see [nh-webgl-graphics] and [nh-scroll-motion]; not sprinkled ad hoc. Reduced-
+      motion + no-webgl2 + no-scroll-timeline fallbacks all verified regardless of library.
 - [ ] KPIs have trend+sparkline; empty/error/loading states designed.
 - [ ] Zero em-dashes in new copy; locked blocks intact; landing gates green.
 - [ ] `tsc` + `vite build` exit 0; Go embed dirs regenerate; `go build ./...` + tests green.

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"nodehive/controlplane/internal/domain"
 	"nodehive/controlplane/internal/httpx"
 	"nodehive/controlplane/internal/metering"
+	"nodehive/controlplane/internal/money"
 	"nodehive/controlplane/internal/store"
 )
 
@@ -124,11 +126,15 @@ func (s *Server) handleAdminListHosts(w http.ResponseWriter, r *http.Request) {
 
 // GET /v1/admin/billing?period=YYYY-MM-DD — shadow-billing lines for the ISO
 // week containing (or starting at) the given date; default: the current week.
-// ?recompute=1 re-derives the week from the ledger first (founder workflow:
-// recompute, then diff against the manual statement).
+//
+// STRICTLY READ-ONLY. This route is requireSupport, and the support tier must
+// not be able to write. It previously honoured ?recompute=1 by calling
+// metering.RunPeriod, which writes usage_lines and host_earnings — the same
+// operation POST /v1/admin/billing/run gates behind requireAdmin, reachable
+// here by a support account and (being a state-changing GET) by cross-site
+// navigation that SameSite=Lax does not stop. To recompute, use that POST.
 func (s *Server) handleAdminBilling(w http.ResponseWriter, r *http.Request) {
-	now := time.Now().UTC()
-	ps := metering.WeekStart(now)
+	ps := metering.WeekStart(time.Now().UTC())
 	if q := r.URL.Query().Get("period"); q != "" {
 		t, err := time.Parse("2006-01-02", q)
 		if err != nil {
@@ -136,12 +142,6 @@ func (s *Server) handleAdminBilling(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		ps = metering.WeekStart(t)
-	}
-	if r.URL.Query().Get("recompute") == "1" {
-		if err := (&metering.Meter{St: s.st}).RunPeriod(r.Context(), ps, now); err != nil {
-			httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
-			return
-		}
 	}
 	rows, err := s.st.Pool.Query(r.Context(), `SELECT u.account_id::text, a.email::text, u.instance_id::text,
 		u.billable_seconds, u.credited_seconds, u.price_usd_hour::float8, u.amount_usd::float8, u.computed_at
@@ -233,6 +233,318 @@ func (s *Server) handleAdminListGateways(w http.ResponseWriter, r *http.Request)
 		})
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// POST /v1/admin/gateways/:id/revoke-token — the gateway counterpart of the
+// host fast revoke. Nulls gw_token_hash, so the gateway's next /gateway/peers
+// poll 401s and it stops receiving the fleet's peer + DNAT map. Re-enrolling
+// needs a fresh enrollment token.
+func (s *Server) handleAdminRevokeGatewayToken(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r)
+	id := r.PathValue("id")
+	tag, err := s.st.Pool.Exec(r.Context(),
+		`UPDATE gateways SET gw_token_hash=NULL, updated_at=now() WHERE id=$1 AND gw_token_hash IS NOT NULL`, id)
+	if err != nil || tag.RowsAffected() == 0 {
+		httpx.WriteErr(w, http.StatusNotFound, httpx.CodeNotFound, "gateway not found or not registered")
+		return
+	}
+	_ = store.InsertEvent(r.Context(), s.st.Pool, "admin", p.AccountID, "gateway", id, "gateway.token_revoked", nil)
+	httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "revoked"})
+}
+
+// ---- approved agent builds (AUDIT-1 finding 4; fail-closed allowlist) ----
+//
+// This is the operational path out of the bootstrap paradox. Since the
+// allowlist fails closed, a build nobody has approved is refused — including,
+// on a brand-new fleet, the very first one. The way out is that the system
+// TELLS you the hash to approve: a refused host still records its
+// agent_sha256, so the unapproved build shows up in the list below and the
+// founder approves it by hash. No chicken-and-egg, no Go, no psql.
+
+var sha256Re = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// GET /v1/admin/approved-agents — the approval screen in one call: which
+// builds are approved, and which builds the fleet is actually running that are
+// NOT approved (i.e. the ones awaiting a decision, with the hash to copy).
+func (s *Server) handleAdminListApprovedAgents(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	rows, err := s.st.Pool.Query(ctx, `SELECT a.sha256, a.agent_version, a.note, a.added_at,
+		(SELECT count(*) FROM hosts h WHERE h.agent_sha256 = a.sha256 AND h.status <> 'RETIRED')
+		FROM approved_agents a ORDER BY a.added_at DESC`)
+	if err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	defer rows.Close()
+	approved := []map[string]any{}
+	for rows.Next() {
+		var sha string
+		var version, note *string
+		var added time.Time
+		var hosts int
+		if err := rows.Scan(&sha, &version, &note, &added, &hosts); err != nil {
+			httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+			return
+		}
+		approved = append(approved, map[string]any{
+			"sha256": sha, "agent_version": version, "note": note,
+			"added_at": added, "hosts_running": hosts,
+		})
+	}
+
+	// Builds seen in the fleet but not approved — the queue to act on.
+	prows, err := s.st.Pool.Query(ctx, `SELECT h.agent_sha256, min(h.agent_version), count(*),
+		bool_or(h.attestation_reason = 'agent_build_not_approved')
+		FROM hosts h
+		WHERE h.agent_sha256 IS NOT NULL AND h.agent_sha256 <> '' AND h.status <> 'RETIRED'
+		  AND NOT EXISTS (SELECT 1 FROM approved_agents a WHERE a.sha256 = h.agent_sha256)
+		GROUP BY h.agent_sha256 ORDER BY count(*) DESC`)
+	if err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	defer prows.Close()
+	pending := []map[string]any{}
+	for prows.Next() {
+		var sha string
+		var version *string
+		var hosts int
+		var blocked bool
+		if err := prows.Scan(&sha, &version, &hosts, &blocked); err != nil {
+			httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+			return
+		}
+		pending = append(pending, map[string]any{
+			"sha256": sha, "agent_version": version, "hosts_running": hosts,
+			"currently_refused": blocked,
+		})
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"approved": approved, "pending_approval": pending,
+	})
+}
+
+// POST /v1/admin/approved-agents {sha256, agent_version, note} — approve a
+// build. Deliberate and recorded: who approved it and why is stored, so
+// shipping a new agent is an auditable act rather than a silent one.
+func (s *Server) handleAdminApproveAgent(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r)
+	var req struct {
+		SHA256       string `json:"sha256"`
+		AgentVersion string `json:"agent_version"`
+		Note         string `json:"note"`
+	}
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteErr(w, http.StatusUnprocessableEntity, httpx.CodeInvalidRequest, "sha256 required")
+		return
+	}
+	req.SHA256 = strings.ToLower(strings.TrimSpace(req.SHA256))
+	if !sha256Re.MatchString(req.SHA256) {
+		httpx.WriteErr(w, http.StatusUnprocessableEntity, httpx.CodeInvalidRequest,
+			"sha256 must be 64 lowercase hex characters")
+		return
+	}
+	if _, err := s.st.Pool.Exec(r.Context(), `INSERT INTO approved_agents (sha256, agent_version, note, approved_by)
+		VALUES ($1, NULLIF($2,''), NULLIF($3,''), $4)
+		ON CONFLICT (sha256) DO UPDATE SET agent_version=COALESCE(EXCLUDED.agent_version, approved_agents.agent_version),
+			note=EXCLUDED.note, approved_by=EXCLUDED.approved_by`,
+		req.SHA256, req.AgentVersion, req.Note, p.AccountID); err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	_ = store.InsertEvent(r.Context(), s.st.Pool, "admin", p.AccountID, "agent_build", req.SHA256,
+		"agent_build.approved", map[string]any{"agent_version": req.AgentVersion, "note": req.Note})
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"sha256": req.SHA256, "status": "approved"})
+}
+
+// DELETE /v1/admin/approved-agents/{sha256} — revoke a build (a bad release, or
+// a grandfathered hash the founder does not recognise). Hosts running it lose
+// attestation at their next heartbeat.
+func (s *Server) handleAdminRevokeAgent(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r)
+	sha := strings.ToLower(strings.TrimSpace(r.PathValue("sha256")))
+	tag, err := s.st.Pool.Exec(r.Context(), `DELETE FROM approved_agents WHERE sha256=$1`, sha)
+	if err != nil || tag.RowsAffected() == 0 {
+		httpx.WriteErr(w, http.StatusNotFound, httpx.CodeNotFound, "build not in the approved list")
+		return
+	}
+	_ = store.InsertEvent(r.Context(), s.st.Pool, "admin", p.AccountID, "agent_build", sha,
+		"agent_build.revoked", nil)
+	httpx.WriteJSON(w, http.StatusOK, map[string]string{"sha256": sha, "status": "revoked"})
+}
+
+// ---- currency + price lists (PAY-2) ----
+
+// GET /v1/admin/prices — every instance type's price in every currency, plus
+// which currencies are missing a list. The missing set is the go-live checklist:
+// an account in a currency with no price list cannot see or launch anything.
+func (s *Server) handleAdminListPrices(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	rows, err := s.st.Pool.Query(ctx, `SELECT t.id, p.currency, p.price_hour::float8, p.updated_at
+		FROM instance_types t
+		LEFT JOIN instance_type_prices p ON p.instance_type_id = t.id
+		ORDER BY t.id, p.currency`)
+	if err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	defer rows.Close()
+	byType := map[string]map[string]any{}
+	order := []string{}
+	for rows.Next() {
+		var typeID string
+		var cur *string
+		var price *float64
+		var updated *time.Time
+		if err := rows.Scan(&typeID, &cur, &price, &updated); err != nil {
+			httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+			return
+		}
+		if _, ok := byType[typeID]; !ok {
+			byType[typeID] = map[string]any{}
+			order = append(order, typeID)
+		}
+		if cur != nil && price != nil {
+			byType[typeID][*cur] = map[string]any{"price_hour": *price, "updated_at": updated}
+		}
+	}
+	out := []map[string]any{}
+	missing := map[string][]string{}
+	for _, typeID := range order {
+		prices := byType[typeID]
+		for _, c := range money.All() {
+			if _, ok := prices[c]; !ok {
+				missing[c] = append(missing[c], typeID)
+			}
+		}
+		out = append(out, map[string]any{"instance_type": typeID, "prices": prices})
+	}
+	// The derivation basis, so a reviewer sees WHY the prices are what they are
+	// without going to SQL — and sees when the next quarterly review is due.
+	basis := map[string]any{}
+	brows, err := s.st.Pool.Query(ctx, `SELECT currency, base_currency, rate::float8, rounding,
+		set_at, set_by, review_due, note FROM price_basis`)
+	if err == nil {
+		defer brows.Close()
+		for brows.Next() {
+			var cur, base, rounding, setBy string
+			var rate float64
+			var setAt, reviewDue time.Time
+			var note *string
+			if err := brows.Scan(&cur, &base, &rate, &rounding, &setAt, &setBy, &reviewDue, &note); err != nil {
+				break
+			}
+			basis[cur] = map[string]any{
+				"base_currency": base, "rate": rate, "rounding": rounding,
+				"set_at": setAt, "set_by": setBy, "note": note,
+				"review_due": reviewDue.Format("2006-01-02"),
+				// Surfaced rather than left to be noticed: "reviewed quarterly"
+				// is meaningless if nothing ever says the date has passed.
+				"review_overdue": time.Now().After(reviewDue),
+			}
+		}
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"currencies": money.All(), "types": out,
+		// Non-empty means that currency is not sellable yet.
+		"missing_prices": missing,
+		"price_basis":    basis,
+	})
+}
+
+// PUT /v1/admin/prices {"instance_type":"rtx4090.1x","currency":"INR","price_hour":N}
+// — set one price. This is how the founder's INR numbers land: no conversion,
+// no rate, an explicit number per type per currency.
+func (s *Server) handleAdminSetPrice(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r)
+	var req struct {
+		InstanceType string  `json:"instance_type"`
+		Currency     string  `json:"currency"`
+		PriceHour    float64 `json:"price_hour"`
+	}
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteErr(w, http.StatusUnprocessableEntity, httpx.CodeInvalidRequest, "instance_type, currency, price_hour required")
+		return
+	}
+	req.Currency = money.Normalize(req.Currency)
+	if !money.Supported(req.Currency) {
+		httpx.WriteErr(w, http.StatusUnprocessableEntity, httpx.CodeInvalidRequest,
+			"currency must be one of "+strings.Join(money.All(), ", "))
+		return
+	}
+	if req.PriceHour <= 0 {
+		httpx.WriteErr(w, http.StatusUnprocessableEntity, httpx.CodeInvalidRequest, "price_hour must be > 0")
+		return
+	}
+	tag, err := s.st.Pool.Exec(r.Context(), `INSERT INTO instance_type_prices (instance_type_id, currency, price_hour, updated_at)
+		SELECT id, $2, $3, now() FROM instance_types WHERE id=$1
+		ON CONFLICT (instance_type_id, currency) DO UPDATE SET price_hour=EXCLUDED.price_hour, updated_at=now()`,
+		req.InstanceType, req.Currency, req.PriceHour)
+	if err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		httpx.WriteErr(w, http.StatusNotFound, httpx.CodeNotFound, "unknown instance_type")
+		return
+	}
+	_ = store.InsertEvent(r.Context(), s.st.Pool, "admin", p.AccountID, "instance_type", req.InstanceType,
+		"price.set", map[string]any{"currency": req.Currency, "price_hour": req.PriceHour})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"instance_type": req.InstanceType, "currency": req.Currency, "price_hour": req.PriceHour,
+	})
+}
+
+// PUT /v1/admin/accounts/{id}/currency {"currency":"INR"} — change an account's
+// billing currency. Admin-only by design: currency is decided once at signup
+// from the billing country and must never drift afterwards on its own.
+//
+// REFUSED once the account has money history. The schema pins every credit,
+// payment, usage line and invoice to (account_id, billing_currency), so
+// switching would either be blocked by those foreign keys or — worse, if we
+// cascaded — silently reinterpret past amounts as a different currency. An
+// account that has transacted keeps its currency; the honest remedy is a new
+// account, not a rewrite of history.
+func (s *Server) handleAdminSetAccountCurrency(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r)
+	accountID := r.PathValue("id")
+	var req struct {
+		Currency string `json:"currency"`
+	}
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteErr(w, http.StatusUnprocessableEntity, httpx.CodeInvalidRequest, "currency required")
+		return
+	}
+	req.Currency = money.Normalize(req.Currency)
+	if !money.Supported(req.Currency) {
+		httpx.WriteErr(w, http.StatusUnprocessableEntity, httpx.CodeInvalidRequest,
+			"currency must be one of "+strings.Join(money.All(), ", "))
+		return
+	}
+	ctx := r.Context()
+	var history int
+	if err := s.st.Pool.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM account_credits WHERE account_id=$1)
+		+ (SELECT count(*) FROM payments WHERE account_id=$1)
+		+ (SELECT count(*) FROM usage_lines WHERE account_id=$1)
+		+ (SELECT count(*) FROM invoices WHERE account_id=$1)`, accountID).Scan(&history); err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	if history > 0 {
+		httpx.WriteErr(w, http.StatusConflict, httpx.CodeInvalidTransition,
+			"this account already has money history; changing its currency would reinterpret past amounts")
+		return
+	}
+	tag, err := s.st.Pool.Exec(ctx, `UPDATE accounts SET billing_currency=$2, updated_at=now() WHERE id=$1`,
+		accountID, req.Currency)
+	if err != nil || tag.RowsAffected() == 0 {
+		httpx.WriteErr(w, http.StatusNotFound, httpx.CodeNotFound, "account not found")
+		return
+	}
+	_ = store.InsertEvent(ctx, s.st.Pool, "admin", p.AccountID, "account", accountID, "account.currency_set",
+		map[string]any{"currency": req.Currency})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"account_id": accountID, "billing_currency": req.Currency})
 }
 
 // GET /v1/admin/roles — accounts with a support/admin role (Δ10).

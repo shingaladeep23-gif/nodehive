@@ -11,6 +11,7 @@ import (
 	"nodehive/controlplane/internal/auth"
 	"nodehive/controlplane/internal/httpx"
 	"nodehive/controlplane/internal/mailer"
+	"nodehive/controlplane/internal/payments"
 	"nodehive/controlplane/internal/store"
 )
 
@@ -29,6 +30,10 @@ type Config struct {
 	// 0 => the production default (10). Raised by load/E2E harnesses that drive
 	// many auth flows from a single IP.
 	AuthRatePerMin int
+	// Payments is the inbound rail (PAY-1). Zero value = not configured, which
+	// is correct until the India entity exists: top-up then answers 503 and no
+	// webhook can ever verify (an empty secret rejects every signature).
+	Payments payments.Client
 }
 
 type Server struct {
@@ -37,6 +42,14 @@ type Server struct {
 	mail   mailer.Mailer
 	sched  Nudger
 	limits *httpx.RateLimiter
+	// topupLimits bounds POST /v1/billing/topup per ACCOUNT (AUDIT-5 FIX-8),
+	// not per IP like limits above — see the constant's doc in paymentsapi.go
+	// for why the two must not be conflated on this endpoint.
+	topupLimits *httpx.RateLimiter
+	// pay is the inbound payment rail (PAY-1). Never nil; an unconfigured
+	// client returns ErrNotConfigured and /v1/billing/topup answers 503, which
+	// is the expected state until the India entity is registered.
+	pay *payments.Client
 }
 
 func New(cfg Config, st *store.Store, mail mailer.Mailer, sched Nudger) http.Handler {
@@ -44,8 +57,14 @@ func New(cfg Config, st *store.Store, mail mailer.Mailer, sched Nudger) http.Han
 	if authRate <= 0 {
 		authRate = 10 // production default
 	}
+	pay := cfg.Payments
+	if pay.Currency == "" {
+		pay.Currency = "USD"
+	}
 	s := &Server{cfg: cfg, st: st, mail: mail, sched: sched,
-		limits: httpx.NewRateLimiter(authRate, time.Minute)}
+		limits:      httpx.NewRateLimiter(authRate, time.Minute),
+		topupLimits: httpx.NewRateLimiter(topupRateLimitPerMin, time.Minute),
+		pay:         &pay}
 
 	mux := http.NewServeMux()
 
@@ -60,6 +79,13 @@ func New(cfg Config, st *store.Store, mail mailer.Mailer, sched Nudger) http.Han
 
 	// Account erasure (GDPR right-to-erasure, Phase 4.6).
 	mux.HandleFunc("DELETE /v1/account", s.requireCustomer(s.handleDeleteAccount))
+
+	// Credential self-service. Without these a customer whose session cookie
+	// was stolen had no remedy at all: sessions slide 30 days on every use, so
+	// the thief kept access indefinitely and deleting the account was the only
+	// escape. Both are session-only.
+	mux.HandleFunc("POST /v1/account/password", s.requireCustomer(s.handleChangePassword))
+	mux.HandleFunc("DELETE /v1/account/sessions", s.requireCustomer(s.handleRevokeSessions))
 
 	// API keys (create is session-only: blocks key->key escalation).
 	// Device authorization (M4A-3): start/token are unauthenticated (the app
@@ -98,6 +124,12 @@ func New(cfg Config, st *store.Store, mail mailer.Mailer, sched Nudger) http.Han
 
 	// Money (Phase 4): renter billing + host payouts. Reads materialized records.
 	mux.HandleFunc("GET /v1/billing", s.requireCustomer(s.handleBilling))
+	// Inbound payments (PAY-1). Top-up rides the /v1/auth/* rate limiter's
+	// sibling: it is authenticated, so the account is the natural bound.
+	mux.HandleFunc("POST /v1/billing/topup", s.requireCustomer(s.handleCreateTopUp))
+	// The provider calls this one, so it cannot be session-authenticated: the
+	// HMAC signature over the raw body IS the authentication.
+	mux.HandleFunc("POST /webhooks/razorpay", s.handleRazorpayWebhook)
 	mux.HandleFunc("PUT /v1/billing/spend-cap", s.requireCustomer(s.handleSetSpendCap))
 	mux.HandleFunc("PUT /v1/payout-account", s.requireCustomer(s.handleSetPayoutAccount))
 	mux.HandleFunc("GET /v1/payouts", s.requireCustomer(s.handlePayouts))
@@ -115,6 +147,19 @@ func New(cfg Config, st *store.Store, mail mailer.Mailer, sched Nudger) http.Han
 	mux.HandleFunc("PATCH /v1/admin/hosts/{id}", s.requireAdmin(s.handleAdminPatchHost))
 	mux.HandleFunc("POST /v1/admin/hosts/{id}/revoke-token", s.requireAdmin(s.handleAdminRevokeToken))
 
+	// Approved agent builds (AUDIT-1 finding 4). The allowlist fails closed, so
+	// this is the path by which a build becomes trusted at all — read is
+	// support-visible, approving/revoking is admin.
+	mux.HandleFunc("GET /v1/admin/approved-agents", s.requireSupport(s.handleAdminListApprovedAgents))
+	mux.HandleFunc("POST /v1/admin/approved-agents", s.requireAdmin(s.handleAdminApproveAgent))
+	mux.HandleFunc("DELETE /v1/admin/approved-agents/{sha256}", s.requireAdmin(s.handleAdminRevokeAgent))
+
+	// Currency + price lists (PAY-2). Reads are support-visible; setting a
+	// price or an account currency is admin, and therefore session-only.
+	mux.HandleFunc("GET /v1/admin/prices", s.requireSupport(s.handleAdminListPrices))
+	mux.HandleFunc("PUT /v1/admin/prices", s.requireAdmin(s.handleAdminSetPrice))
+	mux.HandleFunc("PUT /v1/admin/accounts/{id}/currency", s.requireAdmin(s.handleAdminSetAccountCurrency))
+
 	// Role management (Δ10): admin grants/revokes support+admin roles.
 	mux.HandleFunc("GET /v1/admin/roles", s.requireAdmin(s.handleAdminListRoles))
 	mux.HandleFunc("PUT /v1/admin/roles", s.requireAdmin(s.handleAdminSetRole))
@@ -122,6 +167,10 @@ func New(cfg Config, st *store.Store, mail mailer.Mailer, sched Nudger) http.Han
 	// Orchestrator: gateway provisioning (admin) + the gateway control plane.
 	mux.HandleFunc("POST /v1/admin/gateways", s.requireAdmin(s.handleAdminCreateGateway))
 	mux.HandleFunc("GET /v1/admin/gateways", s.requireSupport(s.handleAdminListGateways))
+	// Parity with host token revoke (R-18): a compromised gateway VPS keeps
+	// reading the whole fleet's WG topology and every renter's SSH port until
+	// its token is cut off, and there was previously no way to cut it.
+	mux.HandleFunc("POST /v1/admin/gateways/{id}/revoke-token", s.requireAdmin(s.handleAdminRevokeGatewayToken))
 
 	// Console SPA (§2.8 successor) — same origin (R-29), embedded bundle; all
 	// non-API GETs fall through to the client-routed shell.
@@ -234,9 +283,18 @@ func (s *Server) requireCustomer(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// Admin and support tiers are SESSION ONLY — the same trust split API-key
+// creation and device approval already enforce. An nh_live_ key inherits its
+// account's role, and the device flow hands such a key to the desktop host app
+// on a consumer machine; without this, that key would carry full admin.
 func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return s.requireCustomer(func(w http.ResponseWriter, r *http.Request) {
-		if !principalFrom(r).IsAdmin {
+		p := principalFrom(r)
+		if p.ViaAPIKey {
+			httpx.WriteErr(w, http.StatusForbidden, httpx.CodeForbidden, "admin actions need a dashboard session")
+			return
+		}
+		if !p.IsAdmin {
 			httpx.WriteErr(w, http.StatusForbidden, httpx.CodeForbidden, "admin only")
 			return
 		}
@@ -245,10 +303,15 @@ func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 }
 
 // requireSupport gates read-only admin surfaces to the support tier or above
-// (Δ10); mutations still use requireAdmin.
+// (Δ10); mutations still use requireAdmin. Session-only for the same reason.
 func (s *Server) requireSupport(next http.HandlerFunc) http.HandlerFunc {
 	return s.requireCustomer(func(w http.ResponseWriter, r *http.Request) {
-		if !principalFrom(r).IsSupport() {
+		p := principalFrom(r)
+		if p.ViaAPIKey {
+			httpx.WriteErr(w, http.StatusForbidden, httpx.CodeForbidden, "admin actions need a dashboard session")
+			return
+		}
+		if !p.IsSupport() {
 			httpx.WriteErr(w, http.StatusForbidden, httpx.CodeForbidden, "admin or support only")
 			return
 		}

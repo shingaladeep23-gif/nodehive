@@ -119,6 +119,13 @@ func (e *env) verifyLastEmail() {
 }
 
 // do issues a JSON request with the session jar; bearer overrides cookie auth.
+//
+// NOTE: e.cli's jar accumulates every cookie this env has ever received, so a
+// call here that passes a bearer token STILL carries any session cookie
+// already in the jar (resolvePrincipal checks the cookie first and returns
+// before ever looking at the header — server.go:233). That makes `do` unsafe
+// for asserting API-key-only behavior once the env has an admin/user session
+// logged in; use doBearerOnly for that (FIX-6).
 func (e *env) do(method, path string, body any, out any, bearer string) int {
 	e.t.Helper()
 	var rd *bytes.Reader
@@ -137,6 +144,38 @@ func (e *env) do(method, path string, body any, out any, bearer string) int {
 		req.Header.Set("Authorization", "Bearer "+bearer)
 	}
 	resp, err := e.cli.Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if out != nil {
+		_ = json.NewDecoder(resp.Body).Decode(out)
+	}
+	return resp.StatusCode
+}
+
+// doBearerOnly issues a request carrying ONLY the given bearer token — a
+// fresh http.Client with no cookie jar, so no session cookie the env's shared
+// client happens to hold can ride along. Use this whenever a test's claim is
+// specifically about API-key authentication; `do` cannot make that claim once
+// any login has happened on the same env; see the note on `do`.
+func (e *env) doBearerOnly(method, path string, body any, out any, bearer string) int {
+	e.t.Helper()
+	var rd *bytes.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	} else {
+		rd = bytes.NewReader(nil)
+	}
+	req, err := http.NewRequest(method, e.ts.URL+path, rd)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+bearer)
+	cli := &http.Client{Timeout: 40 * time.Second} // deliberately no Jar
+	resp, err := cli.Do(req)
 	if err != nil {
 		e.t.Fatal(err)
 	}

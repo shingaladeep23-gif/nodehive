@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"time"
 )
@@ -39,6 +40,90 @@ type RegisterResponse struct {
 	HeartbeatIntervalS int    `json:"heartbeat_interval_s"`
 	PortBlockStart     int    `json:"port_block_start"`
 	PortBlockSize      int    `json:"port_block_size"`
+	// Tunnel is OPTIONAL (WIN-1). Absent is a normal, expected state — a host
+	// may enrol before any gateway exists, or before its assigned gateway has
+	// registered its own key. Agents MUST read absence as "not yet
+	// provisioned", never as revocation.
+	Tunnel *TunnelParams `json:"tunnel,omitempty"`
+}
+
+// TunnelParams is everything a host needs to bring up its WireGuard tunnel,
+// served by the control plane instead of being templated into wg0.conf by an
+// installer out-of-band. The same object rides the heartbeat response, which is
+// the refresh channel: register fires exactly once per host (a second register
+// is 409 already_registered), so anything that changes afterwards — a gateway
+// re-key, a DNS change, a host enrolling before its gateway existed — can only
+// arrive on a heartbeat.
+//
+// The two halves are INDEPENDENTLY optional and each is all-or-nothing: wg_ip
+// can be known while the gateway half is not. A half-populated gateway (a
+// pubkey with no endpoint) is unusable and is never emitted.
+type TunnelParams struct {
+	// Host half. WGIP is bare ("10.77.0.2"); the agent composes the CIDR from
+	// WGPrefixLen, because bare is what hosts.wg_ip stores and what the
+	// gateway's peer list uses. One representation, no parse round trip.
+	WGIP        string `json:"wg_ip,omitempty"`
+	WGPrefixLen int    `json:"wg_prefix_len,omitempty"`
+	WGMTU       int    `json:"wg_mtu,omitempty"`
+
+	// Gateway half.
+	GatewayPubkey   string `json:"gateway_pubkey,omitempty"`
+	GatewayEndpoint string `json:"gateway_endpoint,omitempty"`
+	// GatewayAllowedIPs is a SECURITY control, not a convenience: the gateway
+	// /32 is what stops hosts reaching each other through the hub
+	// (UNIFIED_DESIGN 5.1). Serving it centrally gives one authority, but the
+	// agent MUST validate it before use (ValidateAllowedIPs) and refuse to
+	// configure rather than widen — a compromised control plane must not be
+	// able to instruct hosts to route each other's traffic.
+	GatewayAllowedIPs    string `json:"gateway_allowed_ips,omitempty"`
+	PersistentKeepaliveS int    `json:"persistent_keepalive_s,omitempty"`
+}
+
+// HasHost reports whether the host half is populated.
+func (t *TunnelParams) HasHost() bool { return t != nil && t.WGIP != "" }
+
+// HasGateway reports whether the gateway half is populated. Both halves are
+// required before a tunnel can actually be configured.
+func (t *TunnelParams) HasGateway() bool {
+	return t != nil && t.GatewayPubkey != "" && t.GatewayEndpoint != ""
+}
+
+// Complete reports whether these params are sufficient to bring a tunnel up.
+func (t *TunnelParams) Complete() bool { return t.HasHost() && t.HasGateway() }
+
+// WGPool is the orchestrator's WireGuard address space (0016_orchestrator.sql).
+// Nothing the control plane serves may point a host outside it.
+const WGPool = "10.77.0.0/16"
+
+// ValidateAllowedIPs enforces the hub-and-spoke invariant AGENT-SIDE before a
+// served value is ever written into a tunnel config: AllowedIPs must be a
+// single /32 inside 10.77.0.0/16 (UNIFIED_DESIGN 5.1 — hosts never reach each
+// other through the hub).
+//
+// This is deliberately not "trust the control plane". A wider prefix would make
+// every host route its neighbours' traffic, so a compromised or simply
+// misconfigured control plane must be refused here rather than obeyed. The
+// caller's contract is to abandon the reconfigure, not to fall back to a
+// widened value.
+func ValidateAllowedIPs(cidr string) error {
+	ip, ipnet, err := net.ParseCIDR(cidr)
+	if err != nil {
+		return fmt.Errorf("gateway_allowed_ips %q: not a CIDR: %w", cidr, err)
+	}
+	if ip.To4() == nil {
+		return fmt.Errorf("gateway_allowed_ips %q: must be IPv4", cidr)
+	}
+	if ones, bits := ipnet.Mask.Size(); ones != 32 || bits != 32 {
+		return fmt.Errorf("gateway_allowed_ips %q: must be a single /32, got /%d", cidr, ones)
+	}
+	_, pool, err := net.ParseCIDR(WGPool)
+	if err != nil { // unreachable: WGPool is a compile-time constant
+		return err
+	}
+	if !pool.Contains(ip) {
+		return fmt.Errorf("gateway_allowed_ips %q: outside the %s pool", cidr, WGPool)
+	}
+	return nil
 }
 
 type DriftEntry struct {
@@ -84,6 +169,10 @@ type heartbeatResponse struct {
 	// Pointer so a response missing the key entirely is a protocol error,
 	// never read as "empty fleet" (host-agent plan §2 invariant).
 	ExpectedInstances *[]ExpectedInstance `json:"expected_instances"`
+	// Tunnel is the refresh channel (WIN-1). Optional and absent by default:
+	// a control plane that predates WIN-1 simply omits it, which is why it is
+	// NOT a protocol error the way a missing expected_instances is.
+	Tunnel *TunnelParams `json:"tunnel,omitempty"`
 }
 
 type Command struct {
@@ -206,15 +295,21 @@ func (c *Client) Register(ctx context.Context, req RegisterRequest) (RegisterRes
 
 // Heartbeat returns the MANDATORY full expectation list. A 200 without the
 // `expected_instances` key is a protocol error (R-08), never an empty fleet.
-func (c *Client) Heartbeat(ctx context.Context, req HeartbeatRequest) ([]ExpectedInstance, error) {
+// Heartbeat returns the mandatory full expectation list plus the OPTIONAL
+// tunnel parameters (WIN-1). A nil *TunnelParams means "the control plane said
+// nothing this beat" — either it predates WIN-1, or the gateway half is not
+// known yet. It NEVER means "your tunnel was revoked": callers must leave a
+// running tunnel alone on nil, or a control-plane hiccup becomes a fleet-wide
+// outage.
+func (c *Client) Heartbeat(ctx context.Context, req HeartbeatRequest) ([]ExpectedInstance, *TunnelParams, error) {
 	var out heartbeatResponse
 	if _, err := c.do(ctx, http.MethodPost, "/agent/heartbeat", req, &out); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if out.ExpectedInstances == nil {
-		return nil, fmt.Errorf("heartbeat response missing expected_instances (protocol error, R-08)")
+		return nil, nil, fmt.Errorf("heartbeat response missing expected_instances (protocol error, R-08)")
 	}
-	return *out.ExpectedInstances, nil
+	return *out.ExpectedInstances, out.Tunnel, nil
 }
 
 // Poll long-polls /agent/commands; nil slice on 204. Delivery is ACK-on-fetch

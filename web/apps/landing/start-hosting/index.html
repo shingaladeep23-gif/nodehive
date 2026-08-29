@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Start Hosting — Your GPU earns while you sleep · NodeHive</title>
-<meta name="description" content="Download NodeHive Host for Windows and let your idle NVIDIA RTX GPU earn. A sealed VM sandbox keeps your files private, and hosting shuts itself off if your machine runs hot. You keep 65%.">
-<meta name="theme-color" content="#f2f2f3">
+<meta name="description" content="Turn an idle NVIDIA RTX desktop rig into income, on Linux or Windows. A sealed VM sandbox keeps your files private, and hosting shuts itself off if your machine runs hot. You keep 65%.">
+<meta name="theme-color" content="#08090a">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <script type="module" src="/src/main.ts"></script>
 </head>
@@ -14,7 +14,7 @@
 <header class="nav-shell">
   <nav class="container-page flex h-16 items-center justify-between" aria-label="Main">
     <a href="/" class="flex items-center gap-2.5" aria-label="NodeHive home">
-      <svg viewBox="0 0 32 32" class="size-7" aria-hidden="true"><polygon points="16,2 28,9 28,23 16,30 4,23 4,9" fill="#0f1012"/><polygon points="16,8 22,11.5 22,20.5 16,24 10,20.5 10,11.5" fill="#f2f2f3"/><polygon points="16,12 18.5,13.5 18.5,18.5 16,20 13.5,18.5 13.5,13.5" fill="#ffb300"/></svg>
+      <svg viewBox="0 0 32 32" class="size-7" aria-hidden="true"><polygon points="16,2 28,9 28,23 16,30 4,23 4,9" fill="var(--color-ink)"/><polygon points="16,8 22,11.5 22,20.5 16,24 10,20.5 10,11.5" fill="var(--color-canvas)"/><polygon points="16,12 18.5,13.5 18.5,18.5 16,20 13.5,18.5 13.5,13.5" fill="#ffb300"/></svg>
       <span class="font-mono text-[15px] font-medium tracking-tight text-ink">NodeHive</span>
     </a>
     <div class="flex items-center gap-1">
@@ -44,7 +44,7 @@
   <div class="container-page pb-24 pt-20 text-center">
     <p class="reveal eyebrow mx-auto mb-6 flex w-fit items-center gap-2" data-reveal>
       <span class="live-dot" aria-hidden="true"><span class="live-dot-ping"></span><span class="live-dot-core"></span></span>
-      Windows · NVIDIA RTX · you keep 65%
+      Desktop GPU rig · Linux or Windows · you keep 65%
     </p>
 
     <h1 class="reveal mx-auto max-w-3xl text-hero text-ink" data-reveal>
@@ -193,42 +193,58 @@
 <!-- ============================ DOWNLOAD ============================ -->
 <section class="container-page py-24" id="download">
   <p class="reveal eyebrow mb-3" data-reveal>download</p>
-  <h2 class="reveal mb-8 text-display text-ink" data-reveal>Get NodeHive Host for Windows.</h2>
+  <h2 class="reveal mb-4 text-display text-ink" data-reveal>Start hosting: pick your platform.</h2>
+  <p class="reveal mb-8 max-w-2xl text-pretty text-muted" data-reveal>A dedicated Linux rig is where our network-isolation guarantee is proven today. A desktop or laptop running Windows is welcome too, self-serve, while that same guarantee finishes verification on Hyper-V.</p>
 
-  <div class="reveal panel-card edge-amber !p-8" data-reveal>
-    <div class="flex flex-col items-start gap-6 sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        <h3 class="font-mono text-h2 text-ink">NodeHive Host <span class="text-muted">for Windows</span></h3>
-        <p class="mt-2 text-small text-muted">Signed installer · Windows 10/11 · 64-bit · auto-updating</p>
-      </div>
-      <a class="btn-primary" href="https://releases.nodehive.io/host/latest/NodeHive-Host-Setup-x64.exe" data-download>
-        <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
-        Download the installer
-      </a>
+  <div class="reveal stagger grid gap-6 md:grid-cols-2" data-reveal>
+    <div class="reveal panel-card !p-8" data-reveal>
+      <h3 class="font-mono text-h2 text-ink">Dedicated host <span class="text-muted">on Linux</span></h3>
+      <p class="mt-2 text-small text-muted">Our invited, identity-verified host program, the platform where network isolation to your home LAN is proven in production, not just implemented. A short application, a call with the founder, then a guided installer on your own Ubuntu 24.04 rig.</p>
+      <a class="btn-ghost mt-6" href="/hosts/">See the dedicated-host program</a>
     </div>
 
-    <div class="mt-8 grid gap-6 border-t border-line pt-8 sm:grid-cols-2">
-      <div>
-        <h4 class="eyebrow">You'll need</h4>
-        <ul class="mt-3 space-y-2 text-small text-muted">
-          <li>A dedicated <strong class="text-ink">NVIDIA RTX 3000/4000</strong> GPU (≥ 8 GB VRAM)</li>
-          <li>Windows 10 or 11, 64-bit (Pro recommended)</li>
-          <li>Virtualization enabled in BIOS (the app checks &amp; guides you)</li>
-          <li>A stable ≥ 50 Mbps connection</li>
-        </ul>
-      </div>
-      <div>
-        <h4 class="eyebrow">Verify your download</h4>
-        <p class="mt-3 text-small text-muted">Match the file's SHA-256 against the one we publish next to the installer, so you know it's genuine:</p>
-        <div class="term mt-3">
-          <pre class="term-body !text-eyebrow"><span class="tok-muted">PS&gt;</span> Get-FileHash .\NodeHive-Host-Setup-x64.exe -Algorithm SHA256</pre>
+    <div class="reveal panel-card edge-amber !p-8" data-reveal>
+      <div class="flex flex-col items-start gap-6 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h3 class="font-mono text-h2 text-ink">NodeHive Host <span class="text-muted">for Windows</span></h3>
+          <p class="mt-2 text-small text-muted">Signed installer · Windows 10/11 · 64-bit · auto-updating</p>
         </div>
-        <p class="mt-3 text-eyebrow tracking-normal text-faint">Checksum published at <a class="link-underline" href="https://releases.nodehive.io/host/latest/NodeHive-Host-Setup-x64.exe.sha256">Setup-x64.exe.sha256</a>.</p>
+        <a class="btn-primary" href="https://releases.nodehive.io/host/latest/NodeHive-Host-Setup-x64.exe" data-download>
+          <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+          Download the installer
+        </a>
+      </div>
+
+      <!-- min-w-0 on both columns: a grid item defaults to min-width:auto, so the
+           Get-FileHash line below sizes the track and pushes the page sideways on
+           a phone. Shrinking the track keeps that scroll inside the terminal. -->
+      <div class="mt-8 grid gap-6 border-t border-line pt-8 sm:grid-cols-2">
+        <div class="min-w-0">
+          <h4 class="eyebrow">You'll need</h4>
+          <ul class="mt-3 space-y-2 text-small text-muted">
+            <li>A dedicated <strong class="text-ink">NVIDIA RTX 3000/4000</strong> GPU (≥ 8 GB VRAM)</li>
+            <li>Windows 10 or 11 Pro, Enterprise, or Education (64-bit; Home edition cannot enable Hyper-V)</li>
+            <li>Virtualization enabled in BIOS (the app checks &amp; guides you)</li>
+            <li>A stable ≥ 50 Mbps connection</li>
+            <li><strong class="text-ink">WireGuard for Windows</strong> — download it from <a class="link-underline" href="https://www.wireguard.com/install/">wireguard.com/install</a> and install it before you run NodeHive Host. The app will check for it and walk you through the rest if it's missing.</li>
+          </ul>
+
+          <div class="mt-5 flex gap-3 border-t border-line">
+            <svg class="mt-4 size-5 shrink-0 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/></svg>
+            <p class="mt-4 text-small text-muted"><strong class="text-ink">Know the Windows isolation status:</strong> Guest network isolation is built into our code but has not yet been verified on real hardware. <a class="link-underline" href="#trust">Read the full disclosure below</a>.</p>
+          </div>
+        </div>
+        <div class="min-w-0">
+          <h4 class="eyebrow">Verify your download</h4>
+          <p class="mt-3 text-small text-muted">Match the file's SHA-256 against the one we publish next to the installer, so you know it's genuine:</p>
+          <div class="term mt-3">
+            <pre class="term-body !text-eyebrow"><span class="tok-muted">PS&gt;</span> Get-FileHash .\NodeHive-Host-Setup-x64.exe -Algorithm SHA256</pre>
+          </div>
+          <p class="mt-3 text-eyebrow tracking-normal text-faint">Checksum published at <a class="link-underline" href="https://releases.nodehive.io/host/latest/NodeHive-Host-Setup-x64.exe.sha256">Setup-x64.exe.sha256</a>.</p>
+        </div>
       </div>
     </div>
   </div>
-
-  <p class="reveal mx-auto mt-6 max-w-2xl text-center text-small text-faint" data-reveal>Prefer Linux, or running a headless server rig? See the <a class="link-underline" href="/hosts/">dedicated-host program</a>.</p>
 </section>
 
 <!-- ============================ HONEST FINE PRINT ============================ -->
@@ -237,7 +253,8 @@
     <p class="reveal eyebrow mb-3" data-reveal>the honest part</p>
     <h2 class="reveal mb-6 text-display text-ink" data-reveal>The fine print, in bold.</h2>
     <div class="reveal panel-card edge-amber text-small leading-relaxed text-muted" data-reveal>
-      <p><strong class="text-ink">Honest by design.</strong> Renters run inside a hardware-isolated VM that has the GPU and nothing else, no path to your files, your desktop, or your home network, which stay entirely yours. But no remote sandbox is unbreakable: VM-escape bugs are a rare, industry-wide risk we mitigate with automatic updates and can't claim is zero. Customer traffic exits through our gateway, not your IP. Hosting pauses itself if your machine overheats, and you can pause or quit anytime with one click. You keep 65% of billed GPU-hours, paid monthly; idle hours simply earn nothing. Supply is invited and identity-verified, the founder talks to every host, so this isn't an anonymous free-for-all. If a platform tells you letting strangers use your hardware is completely risk-free, they're lying. We won't.</p>
+      <p><strong class="text-ink">Honest by design.</strong> Renters run inside a hardware-isolated VM that has the GPU and nothing else—your files and desktop stay entirely yours. Network isolation to your home LAN is proven on Linux; on Windows it's implemented in code but not yet verified in live Hyper-V, a gap we're actively closing. We won't claim it's closed until we've tested it on real hardware. But no remote sandbox is unbreakable: VM-escape bugs are a rare, industry-wide risk we mitigate with automatic updates and can't claim is zero. Customer traffic exits through our gateway, not your IP. Hosting pauses itself if your machine overheats, and you can pause or quit anytime with one click. You keep 65% of billed GPU-hours, paid monthly; idle hours simply earn nothing. Supply is invited and identity-verified, the founder talks to every host, so this isn't an anonymous free-for-all. If a platform tells you letting strangers use your hardware is completely risk-free, they're lying. We won't.</p>
+      <p class="mt-4"><strong class="text-ink">About WireGuard.</strong> NodeHive uses WireGuard to create an encrypted tunnel between your PC and our gateway—you don't need to open your home network to the internet. Renters access their VM entirely through our secure gateway. We don't redistribute WireGuard (it's licensed under GPLv2, and we don't bundle third-party software). You install it once from <a class="link-underline" href="https://www.wireguard.com/install/">wireguard.com</a>, and NodeHive Host handles the rest. It's a one-time 5-minute step before you start earning.</p>
     </div>
   </div>
 </section>
@@ -247,10 +264,13 @@
   <div class="container-page max-w-3xl py-28 text-center">
     <h2 class="reveal text-display text-ink" data-reveal>Put that idle 4090<br><span class="text-amber-ink">to work tonight.</span></h2>
     <p class="reveal mt-4 text-muted" data-reveal>Free to install. Pause anytime. You read the fine print above, that's all of it.</p>
-    <a class="btn-primary mt-9" href="https://releases.nodehive.io/host/latest/NodeHive-Host-Setup-x64.exe" data-reveal data-download>
-      <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
-      Download for Windows
-    </a>
+    <div class="reveal mt-9 flex flex-col items-center justify-center gap-4 sm:flex-row" data-reveal>
+      <a class="btn-ghost" href="/hosts/" data-reveal>Running Linux? Apply to host</a>
+      <a class="btn-primary" href="https://releases.nodehive.io/host/latest/NodeHive-Host-Setup-x64.exe" data-reveal data-download>
+        <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+        Download for Windows
+      </a>
+    </div>
   </div>
 </section>
 

@@ -1,12 +1,25 @@
 # NodeHive
 
-A decentralized GPU cloud: SSH-accessible whole-GPU Ubuntu VMs on curated
-prosumer Linux hosts. See `design/UNIFIED_DESIGN.md` (binding build reference).
+A two-sided consumer GPU marketplace: ordinary people rent out their GPU
+(desktops *and* gaming laptops, Linux *and* Windows) and renters get
+SSH-accessible whole-GPU Ubuntu VMs at consumer-hardware prices. See
+`design/PRD_V2.md` §1 (current locked product vision, RATIFIED 2026-07-06)
+and `design/UNIFIED_DESIGN.md` (binding V1 Linux technical spine — wire
+contract, FSM, isolation model — which PRD v2 does not change).
+
+**Platform status (2026-08-26):** the Linux host path is built and proven.
+The Windows host path (M4A track) is IN PROGRESS — agent core is
+live-proven on real hardware, but the exec layer that serves a VM
+(WireGuard tunnel + SSH-ready probe) is not yet complete; see
+`hive/agents/kelly-mt8zgjou/state-of-nodehive.md` §3b for specifics.
 
 Precedence of truth: `design/UNIFIED_DESIGN.md` → `design/PM_DECISIONS.md` →
-`design/IMPLEMENTATION_PLAN.md` → `design/PROJECT_STATE.md`. The wire protocol
-is frozen in `contracts/wire-v1.md`; changes pay the same-PR
-contracts+mockhived+TE-0+docs tax.
+`design/IMPLEMENTATION_PLAN.md` → `design/PROJECT_STATE.md` (Linux V1
+technical spine) → `design/PRD_V2.md` (current product vision — supersedes
+PROJECT_STATE.md on supply platform/marketplace scope, see PROJECT_STATE.md's
+2026-08-26 amendment note). The wire protocol is frozen in
+`contracts/wire-v1.md`; changes pay the same-PR contracts+mockhived+TE-0+docs
+tax.
 
 ## Layout
 

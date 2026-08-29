@@ -27,6 +27,21 @@ jobs:
       - name: "windows cross-compile (M4A: gpudetect live layer, hostcheck, hostapp)"
         run: GOOS=windows GOARCH=amd64 go build ./agent/... ./agent/cmd/nodehive-hostcheck ./agent/cmd/nodehive-hostapp
 
+  agent-windows-unit:
+    # CI-1 (2026-08-26): the hvshim/winnet Windows exec-layer tests are
+    # `//go:build windows` (agent/internal/hvshim/exec_windows_test.go:1,
+    # agent/internal/winnet/exec_windows_test.go:1) and fmt-vet-unit above only
+    # cross-compiles for windows/amd64 — it never runs them. This job runs
+    # natively on windows-latest so those ~15 tests actually execute in CI
+    # instead of only on the founder's laptop.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.25" }
+      - name: agent unit tests (native windows — exercises //go:build windows files)
+        run: go test ./agent/...
+
   migrations-and-te0:
     runs-on: ubuntu-latest
     services:

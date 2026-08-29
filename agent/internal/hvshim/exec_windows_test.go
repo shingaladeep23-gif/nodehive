@@ -89,6 +89,35 @@ func TestExecDomStateMapsMissingVMToSentinel(t *testing.T) {
 	}
 }
 
+func TestExecDomIfAddrReturnsFirstIPv4(t *testing.T) {
+	var calls []string
+	e := &Exec{Run: func(ctx context.Context, name string, args ...string) (string, string, error) {
+		calls = append(calls, name+" "+strings.Join(args, " "))
+		return "192.168.122.105\nfe80::1234:5678:9abc:def0\n", "", nil
+	}}
+	ip, err := e.DomIfAddr(context.Background(), "nh-019")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ip != "192.168.122.105" {
+		t.Fatalf("want the IPv4 address, got %q", ip)
+	}
+	joined := strings.Join(calls, "\n")
+	if !strings.Contains(joined, "Get-VMNetworkAdapter -VMName 'nh-019'") {
+		t.Errorf("DomIfAddr missing the VM-scoped, quoted query: %s", joined)
+	}
+}
+
+func TestExecDomIfAddrNoAddressYet(t *testing.T) {
+	e := &Exec{Run: func(ctx context.Context, name string, args ...string) (string, string, error) {
+		return "", "", nil
+	}}
+	ip, err := e.DomIfAddr(context.Background(), "nh-019")
+	if err != nil || ip != "" {
+		t.Fatalf("no address yet must be (\"\", nil) so the caller keeps polling, got (%q, %v)", ip, err)
+	}
+}
+
 func TestExecDomStateRunning(t *testing.T) {
 	f := &fakeRunner{}
 	e := &Exec{Run: f.run}

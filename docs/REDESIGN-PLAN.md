@@ -1,5 +1,28 @@
 # NodeHive Frontend — Award Uplift Plan (v2 "Living Hive, Rendered")
 
+> **STATUS: SUPERSEDED (2026-07-31). Kept for history — do not plan from it.**
+>
+> The v2 workstreams below shipped, and three founder rulings then changed the
+> shape of the work. The spec of record is `docs/DESIGN-SYSTEM.md`; where this
+> file disagrees with it, the design system wins.
+>
+> What changed after v2:
+>
+> 1. **The craft ceiling is raised on the landing page only.** v2 assumed a
+>    uniform uplift across all three surfaces. The consoles stay clinical — an
+>    operator reading money and machine state is not an audience for spectacle.
+> 2. **The landing signature is `hiveMap`** (`@nodehive/ui/scene`, three.js) —
+>    the world map of sleeping GPUs — not the generic particle field v2
+>    described. In-app surfaces use `GLField` (raw WebGL2) or `SwarmField`
+>    (Canvas 2D) and never load the scene library.
+> 3. **Hosting has its own front door at `/host/*`**, with a mode switch in the
+>    shell. v2 predates that split entirely.
+>
+> Also shipped since: the landing is a six-chapter story page cut from
+> `design/BRAND_STORY.md` with two dark bands, and Lenis drives scroll via the
+> GSAP ticker (`autoRaf: false`) — note that this overrides native `#anchor`
+> jumps, which matters when scripting or testing the page.
+
 Goal: a decisive, award-caliber jump in **design and graphics** across all three surfaces,
 without regressing a single contract (CI copy/verbatim/links/gates, CSP, go:embed, API shape).
 We keep v1's information architecture, copy, and wiring; we replace the visual + motion layer.

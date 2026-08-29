@@ -31,7 +31,13 @@ scan() {
       fi
       echo "$file:$line:$id:$(echo "$rest" | cut -d: -f2- | head -c 120)"
       rc=1
-    done < <(grep -rInE "$pattern" "$@" 2>/dev/null || true)
+    # --exclude-dir=assets skips built bundles. Those are minified derivatives of
+    # source we already scan, and third-party code in them trips the patterns on
+    # DOM/API literals that are not claims at all: Lenis calls
+    # scrollTo({behavior:"instant"}), which is not us promising instant anything.
+    # Authored copy is scanned at its source instead, where a copy-ok marker can
+    # actually be written next to it.
+    done < <(grep -rInE --exclude-dir=assets --exclude-dir=node_modules --exclude-dir=dist "$pattern" "$@" 2>/dev/null || true)
   done < "$BANNED"
   return $rc
 }
@@ -48,8 +54,21 @@ if [ "${1:-}" = "--self-test" ]; then
   exit 0
 fi
 
-[ $# -eq 0 ] && set -- ../../site ../../docs/docs ../../controlplane/internal/server/templates
+# The landing source is scanned alongside the built /site: /site is a build
+# artifact, and catching a banned word in the source it came from is both earlier
+# and markable with copy-ok.
+user_provided_paths=$#
+[ $# -eq 0 ] && set -- ../../site ../../docs/docs ../../controlplane/internal/server/templates ../../web/apps/landing
 existing=()
 for p in "$@"; do [ -e "$p" ] && existing+=("$p"); done
-[ ${#existing[@]} -eq 0 ] && { echo "no surfaces yet; clean"; exit 0; }
+if [ ${#existing[@]} -eq 0 ]; then
+  if [ $user_provided_paths -eq 0 ]; then
+    # Default surfaces requested but none exist yet (bootstrap case) — lenient
+    echo "no surfaces yet; clean"; exit 0
+  else
+    # User passed explicit paths that don't exist — error
+    echo "error: no surfaces found at specified paths (use docs/registry check-copy.sh with no arguments for defaults)" >&2
+    exit 2
+  fi
+fi
 if scan "${existing[@]}"; then echo "copy grep clean"; exit 0; else exit 1; fi

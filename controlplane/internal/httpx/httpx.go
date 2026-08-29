@@ -37,7 +37,12 @@ const (
 	CodeInvalidTransition = "invalid_transition"
 	CodeHasActiveInst     = "has_active_instances"
 	CodeSpendCapReached   = "spend_cap_reached"
-	CodeInternal          = "internal_error"
+	// PAY-1: card payments are unavailable (no Razorpay credentials, or a
+	// misconfigured rate). Distinct from a declined card, which is a webhook
+	// outcome, not a request error.
+	CodePaymentsUnavailable = "payments_unavailable"
+	CodeBillingRunBusy      = "billing_run_in_progress"
+	CodeInternal            = "internal_error"
 )
 
 type errBody struct {
@@ -139,10 +144,36 @@ func (rl *RateLimiter) Middleware(prefix string, next http.Handler) http.Handler
 	})
 }
 
-// ClientIP extracts the caller IP (Caddy real-IP header first, then RemoteAddr).
-func ClientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		return strings.TrimSpace(strings.Split(xff, ",")[0])
+// trustProxy gates whether X-Forwarded-For is consulted at all. Default false:
+// a bare :8080 (dev, direct exposure, any future LB path) must never take an
+// IP from a header the caller controls, because the rate limiter keys on it.
+var trustProxy bool
+
+// SetTrustProxy declares that this process sits behind a reverse proxy that
+// rewrites X-Forwarded-For (ops/deploy/Caddyfile pins it to {remote_host}).
+// Set once at startup from NH_TRUST_PROXY, before serving.
+func SetTrustProxy(v bool) { trustProxy = v }
+
+// ClientIP extracts the caller IP for rate-limiting.
+//
+// A client can send any X-Forwarded-For it likes, and Caddy APPENDS the real
+// peer rather than replacing the header, so the LEFTMOST entry is attacker-
+// controlled. Taking it let anyone mint a fresh rate-limit bucket per request
+// and brute-force /v1/auth/login without limit. We therefore read the
+// RIGHTMOST entry — the one our own trusted proxy appended — and only when
+// SetTrustProxy(true) says there is such a proxy.
+func ClientIP(r *http.Request) string { return clientIP(r, trustProxy) }
+
+// clientIP is the testable core; trust is threaded explicitly so tests need no
+// global state.
+func clientIP(r *http.Request, trust bool) string {
+	if trust {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			parts := strings.Split(xff, ",")
+			if ip := strings.TrimSpace(parts[len(parts)-1]); ip != "" {
+				return ip
+			}
+		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {

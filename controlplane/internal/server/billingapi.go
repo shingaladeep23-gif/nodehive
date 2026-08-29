@@ -56,6 +56,12 @@ func (s *Server) handleBilling(w http.ResponseWriter, r *http.Request) {
 		"month_to_date_usd":  mtd,
 		"spend_cap_usd":      cap,
 		"invoices":           invoices,
+		// PAY-1: top-up history lives on the same money surface, not beside it.
+		// payments_enabled tells the console whether to offer the button at all
+		// (false until the India entity and a Razorpay account exist).
+		"payments":         s.paymentRows(r, p.AccountID),
+		"payments_enabled": s.pay.Configured(),
+		"topup_currency":   s.pay.Currency,
 	})
 }
 
@@ -191,6 +197,14 @@ func (s *Server) handlePayouts(w http.ResponseWriter, r *http.Request) {
 
 // POST /v1/admin/billing/run?period=YYYY-MM-DD — recompute usage + invoices +
 // payouts for a week (founder shadow workflow).
+//
+// Guarded by the same per-period advisory lock the hourly ticker takes
+// (metering.TryLockPeriod): without it, this endpoint and the scheduled run
+// could interleave on the same period, invoicing a partially-recomputed
+// usage_lines set — and since RunInvoices now writes debits to
+// account_credits (BILL-1), an interleaved pair would race on WRITES to the
+// money ledger, not just reads. Rather than block, a run already in progress
+// is reported as such: the ticker self-heals next tick anyway.
 func (s *Server) handleAdminBillingRun(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC()
 	ps := metering.WeekStart(now)
@@ -203,6 +217,17 @@ func (s *Server) handleAdminBillingRun(w http.ResponseWriter, r *http.Request) {
 		ps = metering.WeekStart(t)
 	}
 	m := &metering.Meter{St: s.st}
+	unlock, ok, err := m.TryLockPeriod(r.Context(), ps)
+	if err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	if !ok {
+		httpx.WriteErr(w, http.StatusConflict, httpx.CodeBillingRunBusy,
+			"a billing run for this period is already in progress; try again shortly")
+		return
+	}
+	defer unlock()
 	if err := m.RunPeriod(r.Context(), ps, now); err != nil {
 		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
 		return

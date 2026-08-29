@@ -29,7 +29,7 @@ import {
   type AdminPayouts,
   type AdminRole,
 } from "../lib/api";
-import { ageStr, duration, usd } from "../lib/format";
+import { ageStr, dateStr, duration, usd } from "../lib/format";
 import { usePoll } from "../lib/usePoll";
 import { PageHeader } from "../components/PageHeader";
 import { StatePill } from "../components/StatePill";
@@ -333,7 +333,7 @@ export function AdminBillingPage() {
         <Card className="p-0">
           <div className="p-6 pb-4">
             <h2 className="text-h3 font-medium text-ink">
-              Week of {new Date(data.period_start).toLocaleDateString()}
+              Week of {dateStr(data.period_start)}
             </h2>
             <p className="mt-1 text-small text-muted">total {usd(data.total_usd)}</p>
           </div>

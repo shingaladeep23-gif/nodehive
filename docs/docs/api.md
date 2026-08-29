@@ -75,6 +75,32 @@ details removed. Billing records (invoices, payouts) are kept as required for
 financial/legal compliance, under an anonymized account. `200 {"status":
 "deleted"}`; the session ends immediately.
 
+<!-- endpoint: POST /v1/account/password -->
+### `POST /v1/account/password`
+
+Change your password and revoke all other sessions. Dashboard session only (API
+keys cannot change passwords). Body: `{"current_password": "...",
+"new_password": "..."}` — new password minimum 10 characters. Verifies the
+current password first. On success, every OTHER session on the account is
+destroyed server-side (the caller's session is spared) and the thief is evicted.
+`200 {"status": "password_changed", "other_sessions_revoked": N}`. `401
+invalid_credential` if current password is wrong.
+
+<!-- endpoint: DELETE /v1/account/sessions -->
+### `DELETE /v1/account/sessions`
+
+Emergency button: revoke every session on this account except your own. No
+password required. Dashboard session only (API keys cannot revoke sessions —
+use `DELETE /v1/api-keys/{id}` to revoke a specific key). `200`:
+
+```json
+{"status": "revoked", "sessions_revoked": N, "api_keys_still_active": N}
+```
+
+Use this if you think someone else is logged into your account. All other
+devices are signed out immediately; API keys remain active until explicitly
+revoked.
+
 ## Device authorization
 
 Signs a device (e.g. the NodeHive host app) into your account without your
@@ -195,6 +221,29 @@ Your billing view. `200`:
 Invoices are weekly; `net_usd` is `gross_usd` minus any prepaid credit applied.
 You are never charged for time a host was unreachable, or for boot time before
 your instance is RUNNING.
+
+<!-- endpoint: POST /v1/billing/topup -->
+### `POST /v1/billing/topup`
+
+Mint a payment order to add credit to your account. Requires verified email
+(`403 email_unverified` otherwise). Body: `{"amount": 50}` — amount is in your
+account's billing currency (USD or INR); no currency conversion occurs.
+Alternatively, `{"amount_usd": 50}` is accepted for backward compatibility
+(same field). The currency is determined from your account settings.
+
+Returns payment details for checkout:
+
+```json
+{"payment_id": "...", "order_id": "...",
+ "amount": 50, "amount_minor": 5000, "currency": "USD",
+ "key_id": "pk_live_..."}
+```
+
+The credit is NOT granted here—it is granted only when the payment gateway's
+signed webhook confirms capture. If you abort or your payment fails, nothing is
+charged and no credit appears. Use `GET /v1/billing` to check your balance
+after payment completes. `503 payments_unavailable` if payments are not yet
+enabled.
 
 <!-- endpoint: PUT /v1/billing/spend-cap -->
 ### `PUT /v1/billing/spend-cap`

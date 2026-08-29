@@ -22,6 +22,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"nodehive/controlplane/internal/domain"
 	"nodehive/controlplane/internal/mailer"
 	"nodehive/controlplane/internal/store"
 )
@@ -67,23 +68,26 @@ func (a *Alerter) Run(ctx context.Context) {
 }
 
 type hostRow struct {
-	id          string
-	status      string
-	hb          *time.Time
-	wg          *int
-	free        *float64
-	total       *float64
-	peLen       int
-	driftLen    int
-	attestedOK  *bool // NULL = never attested (pre-#5 agent): no edge fires
-	quarantined *time.Time
+	id         string
+	status     string
+	hb         *time.Time
+	wg         *int
+	free       *float64
+	total      *float64
+	peLen      int
+	driftLen   int
+	attestedOK *bool // NULL = never attested (pre-#5 agent): no edge fires
+	// attestReason distinguishes a tampered host from one merely running an
+	// unapproved build (migration 0017); only the former earns the teeth.
+	attestReason *string
+	quarantined  *time.Time
 }
 
 // RunPass evaluates every host once at the injected clock and pings the dead-man.
 func (a *Alerter) RunPass(ctx context.Context, now time.Time) error {
 	rows, err := a.St.Pool.Query(ctx, `SELECT id::text, status, last_heartbeat_at, wg_handshake_age_s,
 		disk_free_gb, disk_total_gb, jsonb_array_length(preflight_errors), jsonb_array_length(drift),
-		attested_ok, quarantined_at
+		attested_ok, attestation_reason, quarantined_at
 		FROM hosts WHERE status IN ('ONLINE','DRAINING','OFFLINE')`)
 	if err != nil {
 		return err
@@ -92,7 +96,7 @@ func (a *Alerter) RunPass(ctx context.Context, now time.Time) error {
 	for rows.Next() {
 		var h hostRow
 		if err := rows.Scan(&h.id, &h.status, &h.hb, &h.wg, &h.free, &h.total, &h.peLen, &h.driftLen,
-			&h.attestedOK, &h.quarantined); err != nil {
+			&h.attestedOK, &h.attestReason, &h.quarantined); err != nil {
 			rows.Close()
 			return err
 		}
@@ -156,7 +160,14 @@ func (a *Alerter) evalHost(ctx context.Context, now time.Time, h hostRow) error 
 	// -20 (floor 0) — once per edge, not per cycle. Recovery emits the up event
 	// only: quarantine + hold persist until founder SQL clears them (auto-clear
 	// would let a tampered host silently regain trust by reverting).
-	attFail := live && h.attestedOK != nil && !*h.attestedOK
+	// Only a TAMPER verdict earns the teeth. Failing closed on the SHA
+	// allowlist (migration 0017) means an honest host running a build the
+	// founder has not approved yet also reports attested_ok=false — it loses
+	// `trusted` eligibility, which is correct, but quarantining it and seizing
+	// its payout would punish a paperwork state that resolves the moment the
+	// SHA is approved. A missing tenant firewall is a different thing entirely.
+	attFail := live && h.attestedOK != nil && !*h.attestedOK &&
+		(h.attestReason == nil || domain.AttestationTampered(*h.attestReason))
 	open, err := a.alertOpen(ctx, h.id, "host.attestation_failed", "host.attestation_recovered")
 	if err != nil {
 		errs = append(errs, err)

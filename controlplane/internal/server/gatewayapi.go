@@ -11,7 +11,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -23,10 +25,56 @@ import (
 
 // ---- orchestrator allocation (called at /agent/register, inside its tx) ----
 
+// Tunnel constants served to agents (WIN-1). These MUST stay identical to
+// agent/installer/wg0.conf.tmpl, which remains the source of truth for a
+// founder reading the installer — TestServedTunnelConstantsMatchTemplate in
+// gatewayapi_test.go asserts it, so the two cannot silently drift.
+const (
+	tunnelPrefixLen     = 24
+	tunnelMTU           = 1380
+	tunnelAllowedIPs    = "10.77.0.1/32"
+	tunnelKeepaliveS    = 25
+	defaultWGListenPort = 51820
+)
+
+// tunnelParams is the control plane's own copy of the WIN-1 wire shape. It
+// deliberately duplicates agent/internal/wire.TunnelParams rather than
+// importing it: the control plane does not depend on the agent module anywhere
+// (verified — this was the only such import and it was removed), and every
+// other /agent/* request and response type in this package is declared locally
+// for the same reason. contracts/wire-v1.md is what keeps the two in step, and
+// TestTunnelParamsJSONMatchesContract pins the field names.
+//
+// All fields omitempty: the host half and the gateway half are independently
+// optional, and an absent key is how "not yet provisioned" is expressed.
+type tunnelParams struct {
+	WGIP        string `json:"wg_ip,omitempty"`
+	WGPrefixLen int    `json:"wg_prefix_len,omitempty"`
+	WGMTU       int    `json:"wg_mtu,omitempty"`
+
+	GatewayPubkey        string `json:"gateway_pubkey,omitempty"`
+	GatewayEndpoint      string `json:"gateway_endpoint,omitempty"`
+	GatewayAllowedIPs    string `json:"gateway_allowed_ips,omitempty"`
+	PersistentKeepaliveS int    `json:"persistent_keepalive_s,omitempty"`
+}
+
+func (t *tunnelParams) HasHost() bool { return t != nil && t.WGIP != "" }
+func (t *tunnelParams) HasGateway() bool {
+	return t != nil && t.GatewayPubkey != "" && t.GatewayEndpoint != ""
+}
+
 // assignGatewayAndWGIP gives a newly-registering host a gateway shard + a stable
 // WG IP, once. Idempotent: a re-register keeps existing values. Picks the
 // gateway with the fewest hosts (spread); leaves gateway_id NULL when no gateway
 // exists yet (the host still enrols; serving waits on gateway provisioning).
+//
+// DELIVERY (WIN-1): the assigned values are read back and returned by
+// TunnelParamsForHostTx, which the register handler calls in the same tx right
+// after this — so the orchestrator no longer assigns a gateway + WG IP and then
+// never tells the agent. This function keeps its error-only signature
+// deliberately: agentapi.go is owned by another agent mid-edit (FIX-4), and a
+// signature change there would break their build for a purely mechanical
+// reason. The delivery seam is additive instead.
 func (s *Server) assignGatewayAndWGIP(ctx context.Context, tx pgx.Tx, hostID string) error {
 	var hasGW bool
 	var hasIP bool
@@ -65,6 +113,67 @@ func (s *Server) assignGatewayAndWGIP(ctx context.Context, tx pgx.Tx, hostID str
 		}
 	}
 	return nil
+}
+
+// TunnelParamsForHostTx reads back a host's tunnel parameters. Shared by register
+// (in-tx, right after assignment) and heartbeat (the refresh channel), so both
+// paths serve one identically-assembled object.
+//
+// The LEFT JOIN is load-bearing: hosts.gateway_id is nullable and
+// assignGatewayAndWGIP deliberately leaves it NULL when no gateway exists yet.
+// An INNER JOIN would return zero rows and turn an entirely normal enrolment
+// into a 500.
+func (s *Server) TunnelParamsForHostTx(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, hostID string) (*tunnelParams, error) {
+	var wgIP, gwPubkey, gwHost *string
+	var gwPort *int
+	err := q.QueryRow(ctx, `SELECT h.wg_ip, g.wg_pubkey, g.public_host, g.wg_listen_port
+		FROM hosts h LEFT JOIN gateways g ON g.id = h.gateway_id
+		WHERE h.id = $1`, hostID).Scan(&wgIP, &gwPubkey, &gwHost, &gwPort)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return buildTunnelParams(wgIP, gwPubkey, gwHost, gwPort), nil
+}
+
+// buildTunnelParams assembles the wire object from raw nullable columns. Pure,
+// so the emit rules are unit-testable without a database.
+//
+// The two halves are INDEPENDENT and each is ALL-OR-NOTHING. A gateway pubkey
+// with no endpoint is unusable and inviting an agent to write a broken config,
+// so the gateway half is emitted only when every part of it is present.
+func buildTunnelParams(wgIP, gwPubkey, gwHost *string, gwPort *int) *tunnelParams {
+	tp := &tunnelParams{}
+	if wgIP != nil && *wgIP != "" {
+		tp.WGIP = *wgIP
+		tp.WGPrefixLen = tunnelPrefixLen
+		tp.WGMTU = tunnelMTU
+	}
+	if gwPubkey != nil && *gwPubkey != "" && gwHost != nil && *gwHost != "" {
+		port := defaultWGListenPort
+		if gwPort != nil && *gwPort > 0 {
+			port = *gwPort
+		}
+		tp.GatewayPubkey = *gwPubkey
+		tp.GatewayEndpoint = net.JoinHostPort(*gwHost, strconv.Itoa(port))
+		tp.GatewayAllowedIPs = tunnelAllowedIPs
+		tp.PersistentKeepaliveS = tunnelKeepaliveS
+	}
+	// Nothing known: omit the object entirely rather than shipping an empty
+	// one, so `tunnel` is absent from the JSON instead of present-but-useless.
+	if !tp.HasHost() && !tp.HasGateway() {
+		return nil
+	}
+	return tp
+}
+
+// TunnelParamsForHost is the heartbeat-path entry point (pool, not tx).
+func (s *Server) TunnelParamsForHost(ctx context.Context, hostID string) (*tunnelParams, error) {
+	return s.TunnelParamsForHostTx(ctx, s.st.Pool, hostID)
 }
 
 // nextWGIP returns the next 10.77.a.b after prev (base 10.77.0.2). Pool is

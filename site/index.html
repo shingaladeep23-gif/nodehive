@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NodeHive — AI for anyone. Powered by everyone.</title>
 <meta name="description" content="Rent a whole RTX 4090 over plain SSH from a real person's gaming rig, usually in under five minutes. No quota forms, no sales calls. Own the card? It pays you 65% of every hour it bills.">
-<meta name="theme-color" content="#f2f2f3">
+<meta name="theme-color" content="#08090a">
 <meta property="og:title" content="NodeHive — AI for anyone. Powered by everyone.">
 <meta property="og:description" content="The GPUs already exist. They're just in the wrong rooms. A story in six chapters, and a whole RTX 4090 over SSH at the end of it.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://nodehive.io/">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <script type="module" crossorigin src="/assets/main-WAkFDcMK.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/main-DRe9PWv3.css">
+  <script type="module" crossorigin src="/assets/main-Bio9bivW.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/main-Ul4b2YDA.css">
 </head>
 <body>
 
@@ -30,7 +30,7 @@
 <header class="nav-shell">
   <nav class="container-page flex h-16 items-center justify-between" aria-label="Main">
     <a href="/" class="flex items-center gap-2.5" aria-label="NodeHive home">
-      <svg viewBox="0 0 32 32" class="size-7" aria-hidden="true"><polygon points="16,2 28,9 28,23 16,30 4,23 4,9" fill="#0f1012"/><polygon points="16,8 22,11.5 22,20.5 16,24 10,20.5 10,11.5" fill="#f2f2f3"/><polygon points="16,12 18.5,13.5 18.5,18.5 16,20 13.5,18.5 13.5,13.5" fill="#ffb300"/></svg>
+      <svg viewBox="0 0 32 32" class="size-7" aria-hidden="true"><polygon points="16,2 28,9 28,23 16,30 4,23 4,9" fill="var(--color-ink)"/><polygon points="16,8 22,11.5 22,20.5 16,24 10,20.5 10,11.5" fill="var(--color-canvas)"/><polygon points="16,12 18.5,13.5 18.5,18.5 16,20 13.5,18.5 13.5,13.5" fill="#ffb300"/></svg>
       <span class="font-mono text-[15px] font-medium tracking-tight text-ink">NodeHive</span>
     </a>
     <div class="flex items-center gap-1">
@@ -55,121 +55,173 @@
 
 <main>
 
-<!-- ============================ HERO ============================ -->
-<section class="relative isolate overflow-hidden">
-  <div class="swarm-layer" aria-hidden="true"><canvas id="hero-field" class="nh-gl-canvas"></canvas></div>
+<!-- ============================ HERO STAGE ============================ -->
+<!-- The hive map spans the hero AND the proof strip below it, so the globe has
+     the scroll room to unroll into a flat world map instead of doing it offscreen. -->
+<div class="hero-stage" id="hero-stage">
+  <div class="hive-layer" aria-hidden="true"><canvas id="hero-field" class="nh-gl-canvas"></canvas></div>
 
-  <div class="container-page pb-24 pt-24 text-center sm:pt-28">
-    <p class="reveal eyebrow mx-auto mb-9 flex w-fit items-center gap-2" data-reveal>
-      <span class="live-dot" aria-hidden="true"><span class="live-dot-ping"></span><span class="live-dot-core"></span></span>
-      A story in six chapters
-    </p>
+  <section class="hero-copy">
+    <div class="container-page text-center">
+      <p class="reveal eyebrow mx-auto mb-9 flex w-fit items-center gap-2" data-reveal>
+        <span class="live-dot" aria-hidden="true"><span class="live-dot-ping"></span><span class="live-dot-core"></span></span>
+        A story in six chapters
+      </p>
 
-    <h1 class="reveal mx-auto max-w-3xl text-balance text-hero text-ink" data-reveal>
-      <span class="hero-line nh-kinetic">The GPUs already exist.</span><span class="hero-line nh-kinetic">They're just in the wrong rooms.</span>
-    </h1>
+      <h1 class="hero-headline mx-auto text-ink">
+        <span class="hero-line nh-kinetic">The GPUs already exist.</span><span class="hero-line nh-kinetic">They're just in the wrong rooms.</span>
+      </h1>
 
-    <p class="reveal mx-auto mt-8 max-w-xl text-pretty text-muted" data-reveal>NodeHive rents you a whole RTX 4090, a real person's, over plain <code class="font-mono text-ink">ssh</code>, usually in under five minutes. If you own the card, it earns you <span class="text-amber-ink">65%</span> of every hour it bills.</p>
+      <div class="reveal mt-9 flex items-center justify-center" data-reveal>
+        <a class="btn-primary" href="https://api.nodehive.io/signup">Get a GPU</a>
+      </div>
+    </div>
+  </section>
 
-    <p class="reveal hero-uses mx-auto mt-6 w-fit" data-reveal aria-label="Good for fine-tuning, rendering, inference, and diffusion">
-      <span class="hero-uses-label" aria-hidden="true">good for</span>
-      <span class="word-rotator" aria-hidden="true"><span class="word-rotator-track"><span>fine-tuning</span><span>rendering</span><span>inference</span><span>diffusion</span><span>fine-tuning</span></span></span>
-    </p>
+  <!-- ---------------- PROOF STRIP: the receipt, out of the hero ---------------- -->
+  <!-- One sentence + one CTA is all the first viewport gets (direction doc §3);
+       everything the hero used to carry beyond that (the descriptive line, the
+       host CTA, the word-rotator, the map legend) lives here instead, in the
+       section the globe unrolls into as you keep scrolling. Same words, moved
+       down, none rewritten. -->
+  <section class="proof-strip" aria-label="What you get">
+    <div class="container-page max-w-2xl text-center">
+      <p class="reveal text-pretty text-muted" data-reveal>NodeHive rents you a whole RTX 4090, a real person's, over plain <code class="font-mono text-ink">ssh</code>, usually in under five minutes. If you own the card, it earns you <span class="text-amber-ink">65%</span> of every hour it bills.</p>
 
-    <div class="reveal mt-9 flex flex-col items-center justify-center gap-4 sm:flex-row" data-reveal>
-      <a class="btn-primary" href="https://api.nodehive.io/signup">Get a GPU</a>
-      <a class="btn-ghost" href="/start-hosting/">Have an RTX? Start hosting</a>
+      <div class="reveal mt-6 flex flex-col items-center justify-center gap-4 sm:flex-row" data-reveal>
+        <a class="btn-ghost" href="/start-hosting/">Have an RTX? Start hosting</a>
+      </div>
+
+      <p class="hero-uses mx-auto mt-8 w-fit" aria-label="Good for fine-tuning, rendering, inference, and diffusion">
+        <span class="hero-uses-label" aria-hidden="true">good for</span>
+        <span class="word-rotator" aria-hidden="true"><span class="word-rotator-track"><span>fine-tuning</span><span>rendering</span><span>inference</span><span>diffusion</span><span>fine-tuning</span></span></span>
+      </p>
     </div>
 
-    <div class="reveal term mx-auto mt-14 max-w-2xl text-left" data-reveal>
-      <div class="term-bar">
-        <span class="term-dot"></span><span class="term-dot"></span><span class="term-dot"></span>
-        <span class="ml-2 font-mono text-eyebrow text-faint">you@laptop · ssh</span>
-        <button type="button" data-copy="#hero-cmd" class="ml-auto rounded-[10px] border border-line px-2 py-0.5 font-mono text-eyebrow text-muted nav-link">copy</button>
-      </div>
-      <pre class="term-body"><span id="hero-cmd">$ ssh ubuntu@gw.nodehive.io -p 20014</span>
+    <div class="container-page mt-14 grid items-center gap-x-12 gap-y-10 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div class="term" data-reveal>
+        <div class="term-bar">
+          <span class="term-dot"></span><span class="term-dot"></span><span class="term-dot"></span>
+          <span class="ml-2 font-mono text-eyebrow text-faint">you@laptop · ssh</span>
+          <button type="button" data-copy="#hero-cmd" class="ml-auto rounded-[10px] border border-line px-2 py-0.5 font-mono text-eyebrow text-muted nav-link">copy</button>
+        </div>
+        <pre class="term-body"><span id="hero-cmd">$ ssh ubuntu@gw.nodehive.io -p 20014</span>
 <span class="tok-muted">ubuntu@nh-3f2a91c4:~$</span> nvidia-smi
 <span class="tok-amber">| NVIDIA GeForce RTX 4090 | 24576MiB |</span></pre>
+      </div>
+
+      <dl class="proof-stats">
+        <div><dt class="stat-value tnum">5 min</dt><dd class="stat-label">to your first SSH</dd></div>
+        <div><dt class="stat-value tnum">24 GB</dt><dd class="stat-label">VRAM, whole card</dd></div>
+        <div><dt class="stat-value tnum">1 : 1</dt><dd class="stat-label">one VM per GPU</dd></div>
+        <div><dt class="stat-value tnum">65%</dt><dd class="stat-label">of revenue to hosts</dd></div>
+      </dl>
     </div>
 
-    <dl class="reveal stagger mx-auto mt-14 grid max-w-2xl grid-cols-2 gap-8 border-t border-line pt-10 sm:grid-cols-4" data-reveal>
-      <div class="reveal" data-reveal><dt class="stat-value tnum">5 min</dt><dd class="stat-label">to your first SSH</dd></div>
-      <div class="reveal" data-reveal><dt class="stat-value tnum">24 GB</dt><dd class="stat-label">VRAM, whole card</dd></div>
-      <div class="reveal" data-reveal><dt class="stat-value tnum">1 : 1</dt><dd class="stat-label">one VM per GPU</dd></div>
-      <div class="reveal" data-reveal><dt class="stat-value tnum">65%</dt><dd class="stat-label">of revenue to hosts</dd></div>
-    </dl>
-  </div>
-</section>
+    <!-- The graphic explains itself, and says plainly what it is not. -->
+    <p class="map-legend" aria-hidden="true">
+      <span class="map-legend-key"><span class="map-key-dot map-key-night"></span> where it's night right now</span>
+      <span class="map-legend-key"><span class="map-key-dot map-key-day"></span> where it's daytime</span>
+      <span class="map-legend-note">cities, not live hosts</span>
+    </p>
+  </section>
+</div>
 
 <!-- ============================ CHAPTER ONE ============================ -->
-<section id="ch1" class="border-t border-line" aria-labelledby="ch1-title">
-  <div class="container-page max-w-3xl py-24">
+<section id="ch1" class="chapter" aria-labelledby="ch1-title">
+  <div class="container-page max-w-3xl">
     <p class="reveal eyebrow mb-3" data-reveal>chapter one · Rajkot, 21:40 IST</p>
     <h2 id="ch1-title" class="reveal text-display text-ink" data-reveal>The room where AI isn't built.</h2>
 
-    <div class="reveal mt-8 space-y-5 text-muted" data-reveal>
+    <div class="prose-block">
       <p>Somewhere in Rajkot there's a student we haven't met yet. Call her Asha. Final year, computer science, a laptop that cost thirty one thousand rupees and wheezes when Chrome opens two tabs.</p>
       <p>She has an idea that won't leave her alone: a model that speaks Gujarati the way her grandmother does. Open weight models exist. Fine tuning one is a solved problem. All she needs is a serious GPU for a night.</p>
       <p>So she does what everyone does. She opens a big cloud's console.</p>
     </div>
 
-    <div class="reveal term mx-auto mt-10 max-w-2xl" data-reveal>
+    <!-- Demonstration, not description: the visitor walks the form and gets stopped
+         at the same step Asha does. With JS off, all fourteen steps just show. -->
+    <div class="quota mt-10" data-quota>
       <div class="term-bar">
         <span class="term-dot"></span><span class="term-dot"></span><span class="term-dot"></span>
-        <span class="ml-2 font-mono text-eyebrow text-faint">console.anybigcloud.example · step 1 of 14</span>
+        <span class="ml-2 font-mono text-eyebrow text-faint">console.anybigcloud.example</span>
+        <span class="ml-auto font-mono text-eyebrow text-faint" data-quota-count>14 steps to a GPU</span>
       </div>
-      <ul class="term-body space-y-2">
-        <li class="flex justify-between gap-4"><span>Select a region</span><span class="tok-faint">dozens available</span></li>
-        <li class="flex justify-between gap-4"><span>Choose an instance family</span><span class="tok-faint">hundreds of types</span></li>
-        <li class="flex justify-between gap-4"><span>Request a GPU quota increase</span><span class="tok-amber">pending review, 2 to 5 business days</span></li>
-        <li class="flex justify-between gap-4"><span>Add a billing card</span><span class="tok-faint">a temporary hold applies</span></li>
-        <li class="flex justify-between gap-4"><span>Need help?</span><span class="tok-faint">contact sales</span></li>
-      </ul>
+      <ol class="quota-list">
+        <li class="quota-step"><span class="quota-name">Create an account</span><span class="quota-note">done</span></li>
+        <li class="quota-step"><span class="quota-name">Verify your billing country</span><span class="quota-note">done</span></li>
+        <li class="quota-step"><span class="quota-name">Select a region</span><span class="quota-note">dozens available</span></li>
+        <li class="quota-step"><span class="quota-name">Select an availability zone</span><span class="quota-note">four in this region</span></li>
+        <li class="quota-step"><span class="quota-name">Choose an instance family</span><span class="quota-note">hundreds of types</span></li>
+        <li class="quota-step"><span class="quota-name">Choose an instance size</span><span class="quota-note">eight sizes</span></li>
+        <li class="quota-step quota-wall" data-quota-wall><span class="quota-name">Request a GPU quota increase</span><span class="quota-note quota-note-amber">pending review, 2 to 5 business days</span></li>
+        <li class="quota-step"><span class="quota-name">Add a billing card</span><span class="quota-note">a temporary hold applies</span></li>
+        <li class="quota-step"><span class="quota-name">Create a virtual network</span><span class="quota-note">required</span></li>
+        <li class="quota-step"><span class="quota-name">Create a subnet</span><span class="quota-note">required</span></li>
+        <li class="quota-step"><span class="quota-name">Configure a security group</span><span class="quota-note">inbound rules</span></li>
+        <li class="quota-step"><span class="quota-name">Create a key pair</span><span class="quota-note">download once</span></li>
+        <li class="quota-step"><span class="quota-name">Choose a machine image</span><span class="quota-note">check driver support</span></li>
+        <li class="quota-step"><span class="quota-name">Launch</span><span class="quota-note">if quota was granted</span></li>
+      </ol>
+      <div class="quota-foot">
+        <button type="button" class="quota-next" data-quota-next>Next step</button>
+        <p class="quota-hint" data-quota-hint>Walk it yourself. It's the real order.</p>
+      </div>
     </div>
 
-    <div class="reveal mt-8 space-y-5 text-muted" data-reveal>
+    <div class="prose-block">
       <p>Asha closes the tab. Not because she couldn't learn it, she learns harder things before breakfast. Because every screen said the same quiet thing:</p>
     </div>
-    <p class="reveal mt-8 text-h2 text-ink" data-reveal>"This was not built for you."</p>
+    <p class="reveal chapter-punch" data-reveal>"This was not built for you."</p>
   </div>
 </section>
 
 <!-- ============================ CHAPTER TWO ============================ -->
-<section id="ch2" class="border-t border-line bg-panel-2" aria-labelledby="ch2-title">
-  <div class="container-page max-w-3xl py-24">
+<section id="ch2" class="chapter chapter-alt" aria-labelledby="ch2-title">
+  <div class="container-page max-w-3xl">
     <p class="reveal eyebrow mb-3" data-reveal>chapter two · Pune, 14:15 IST</p>
     <h2 id="ch2-title" class="reveal text-display text-ink" data-reveal>The room where the GPU sleeps.</h2>
 
-    <div class="reveal mt-8 space-y-5 text-muted" data-reveal>
+    <div class="prose-block">
       <p>Six hundred kilometres away in Pune, there's a rig we haven't met either. Rohan built it across eleven months of instalments: RTX 4090, the good thermal paste, one careful cable at a time. It is the most powerful thing he owns.</p>
       <p>It is asleep. He leaves at 9:15. The machine idles till he's home at 8.</p>
     </div>
 
-    <div class="reveal term mx-auto mt-10 max-w-2xl" data-reveal>
+    <!-- A real clock, not a screenshot: Pune local time is computed live, so the
+         idle figure below is true whenever you happen to be reading this. -->
+    <div class="term idle mt-10" data-idle>
       <div class="term-bar">
         <span class="term-dot"></span><span class="term-dot"></span><span class="term-dot"></span>
-        <span class="ml-2 font-mono text-eyebrow text-faint">rohan@rig · nvidia-smi, a Tuesday, 2:15 p.m.</span>
+        <span class="ml-2 font-mono text-eyebrow text-faint">rohan@rig · nvidia-smi</span>
+        <span class="ml-auto font-mono text-eyebrow text-faint" data-idle-clock>14:15 IST</span>
       </div>
-      <pre class="term-body"><span class="tok-muted">$ nvidia-smi</span>
-| NVIDIA GeForce RTX 4090 | 24576MiB |
-<span class="tok-muted">| util</span> <span class="tok-faint">0%</span> <span class="tok-muted">| task: lock screen |</span></pre>
+      <div class="idle-body">
+        <div class="idle-row"><span class="idle-key">GPU</span><span class="idle-val">NVIDIA GeForce RTX 4090 · 24576MiB</span></div>
+        <div class="idle-row"><span class="idle-key">utilisation</span><span class="idle-val" data-idle-util>0%</span></div>
+        <div class="idle-row"><span class="idle-key">task</span><span class="idle-val" data-idle-task>lock screen</span></div>
+        <svg class="idle-meter" viewBox="0 0 240 6" preserveAspectRatio="none" aria-hidden="true">
+          <rect class="idle-track" x="0" y="2" width="240" height="2" rx="1"></rect>
+          <rect class="idle-fill" data-idle-fill x="0" y="1" width="112" height="4" rx="2"></rect>
+        </svg>
+        <p class="idle-caption" data-idle-caption>Asleep for <span class="tok-amber">5h 00m</span> so far today. 24 GB, rendering a lock screen.</p>
+      </div>
     </div>
 
-    <div class="reveal mt-8 space-y-5 text-muted" data-reveal>
+    <div class="prose-block">
       <p>One RTX 4090: 24 GB of VRAM, 16,384 CUDA cores, enough to fine tune a seven billion parameter model overnight. The card that could carry Asha's idea spends its day rendering a lock screen.</p>
       <p>Multiply these two rooms by every city you can name. That's the shape of the problem.</p>
     </div>
-    <p class="reveal mt-8 text-h2 text-ink" data-reveal>The world doesn't have a compute shortage. It has an <span class="text-amber-ink">introduction</span> shortage.</p>
+    <p class="reveal chapter-punch" data-reveal>The world doesn't have a compute shortage. It has an <span class="text-amber-ink">introduction</span> shortage.</p>
   </div>
 </section>
 
 <!-- ============================ CHAPTER THREE ============================ -->
-<section id="ch3" class="border-t border-line" aria-labelledby="ch3-title">
-  <div class="container-page max-w-3xl py-24">
+<section id="ch3" class="chapter" aria-labelledby="ch3-title">
+  <div class="container-page max-w-3xl">
     <p class="reveal eyebrow mb-3" data-reveal>chapter three</p>
     <h2 id="ch3-title" class="reveal text-display text-ink" data-reveal>The introduction.</h2>
 
-    <div class="reveal mt-8 space-y-5 text-muted" data-reveal>
+    <div class="prose-block">
       <p>So that's what we built. The introduction.</p>
       <p>NodeHive takes the GPU Rohan isn't using and walls it off from the rest of his machine, a clean virtual machine with no path into his files or his LAN, abuse handled by us, not him, then hands Asha the keys: a whole GPU in a real Ubuntu box, over plain SSH, encrypted end to end between her and her VM.</p>
       <p>Her entire onboarding, all of it:</p>
@@ -177,7 +229,7 @@
   </div>
 
   <div class="container-page">
-    <ol class="reveal stagger mt-6 grid gap-5 md:grid-cols-3">
+    <ol class="mt-6 grid gap-5 md:grid-cols-3">
       <li class="reveal panel-card" data-reveal>
         <span class="font-mono text-eyebrow text-amber-ink" aria-hidden="true">01</span>
         <h3 class="mt-3 text-h3 text-ink">Add your SSH key.</h3>
@@ -197,7 +249,7 @@
   </div>
 
   <div class="container-page max-w-3xl">
-    <div class="reveal panel-quiet mt-10" data-reveal aria-label="What the real create screen asks">
+    <div class="panel-quiet mt-10" aria-label="What the real create screen asks">
       <div class="term-bar"><span class="font-mono text-eyebrow text-faint">app.nodehive.io · create instance</span></div>
       <div class="p-6">
         <div class="data-row !border-t-0 !pt-0"><span class="font-mono text-muted">name</span><span class="font-mono text-ink">ba-gujarati-v1</span></div>
@@ -207,13 +259,13 @@
       </div>
     </div>
 
-    <div class="reveal mt-8 text-muted" data-reveal>
+    <div class="prose-block">
       <p>No instance families. No quota theatre. No sales call. The third step is <code class="font-mono text-ink">ssh</code>.</p>
     </div>
-    <p class="reveal mt-8 text-h2 text-ink" data-reveal>If you can paste one command, you are qualified to use NodeHive.</p>
+    <p class="reveal chapter-punch" data-reveal>If you can paste one command, you are qualified to use NodeHive.</p>
   </div>
 
-  <div class="mt-14 border-y border-line bg-panel-2">
+  <div class="mt-16 border-y border-line bg-panel-2">
     <div class="container-page flex flex-wrap items-center justify-center gap-x-8 gap-y-3 py-6">
       <span class="eyebrow">Built on</span>
       <span class="font-mono text-small text-muted">Ubuntu 24.04</span>
@@ -230,56 +282,74 @@
 </section>
 
 <!-- ============================ CHAPTER FOUR ============================ -->
-<section id="ch4" class="border-t border-line bg-panel-2" aria-labelledby="ch4-title">
-  <div class="container-page py-24">
-    <div class="grid gap-x-12 gap-y-12 lg:grid-cols-[minmax(0,1fr)_18rem]">
-      <div class="max-w-2xl">
+<!-- The page's focal sequence. Scrolling this chapter scrubs a real training run:
+     the loss curve draws, the clock advances, VRAM fills. -->
+<section id="ch4" class="chapter chapter-alt" aria-labelledby="ch4-title" data-run>
+  <div class="container-page">
+    <div class="grid gap-x-12 gap-y-12 lg:grid-cols-[minmax(0,1fr)_19rem]">
+      <!-- min-w-0: a grid item defaults to min-width:auto, so the terminal
+           block's long command lines size the track and push the whole page
+           sideways on a phone. Letting the track shrink keeps the scrolling
+           inside the terminal, where it belongs. -->
+      <div class="min-w-0 max-w-2xl">
         <p class="reveal eyebrow mb-3" data-reveal>chapter four · Pune to Rajkot, 600 km apart</p>
-        <h2 id="ch4-title" class="reveal text-display text-ink" data-reveal><span class="font-mono tnum text-amber-ink">02:47</span> a.m.</h2>
+        <h2 id="ch4-title" class="reveal text-display text-ink" data-reveal><span class="font-mono tnum text-amber-ink" data-run-title-clock>02:47</span> a.m.</h2>
 
-        <div class="reveal mt-8 space-y-5 text-muted" data-reveal>
-          <p>2:47 a.m. in Pune. Rohan is asleep. His rig is not.</p>
-          <p>Six hundred kilometres away, Asha watches loss curves fall like temperature after rain. Epoch two. The model is starting to place its commas where her grandmother places her breaths.</p>
+        <div class="prose-block">
+          <p>Pune, past two in the morning. Rohan is asleep. His rig is not.</p>
+          <p>Six hundred kilometres away, Asha watches the loss curve fall like temperature after rain. The model is starting to place its commas where her grandmother places her breaths.</p>
         </div>
 
-        <div class="reveal term mt-10 max-w-2xl" data-reveal>
+        <div class="term mt-10 max-w-2xl">
           <div class="term-bar">
             <span class="term-dot"></span><span class="term-dot"></span><span class="term-dot"></span>
-            <span class="ml-2 font-mono text-eyebrow text-faint">asha@nh-7c21f0a3 · 02:47 IST</span>
+            <span class="ml-2 font-mono text-eyebrow text-faint">asha@nh-7c21f0a3 · <span data-run-term-clock>02:47</span> IST</span>
           </div>
           <pre class="term-body">$ python train.py --base qwen2.5-7b --data ba_gujarati.jsonl
 <span class="tok-muted">epoch 1/3  loss 2.41 to 1.87</span>
-<span class="tok-muted">epoch 2/3  loss 1.43 falling</span>
-<span class="tok-amber">| RTX 4090 | util 98% | 23.4 / 24 GB |</span></pre>
+<span class="tok-muted">epoch 2/3  loss <span data-run-loss-line>1.43</span> falling</span>
+<span class="tok-amber">| RTX 4090 | util <span data-run-util-line>98</span>% | <span data-run-vram-line>23.4</span> / 24 GB |</span></pre>
         </div>
 
-        <div class="reveal mt-8 space-y-5 text-muted" data-reveal>
+        <div class="prose-block">
           <p>By morning: his card has earned money while he dreamt, 65% of what it billed is his. Her model says one sentence it couldn't say yesterday, in a voice the internet had no data for.</p>
           <p>They have never met. They never need to.</p>
         </div>
-        <p class="reveal mt-8 text-h2 text-ink" data-reveal>Nobody asked anyone's permission. That's the whole trick: <span class="text-amber-ink">there isn't one.</span></p>
+        <p class="reveal chapter-punch" data-reveal>Nobody asked anyone's permission. That's the whole trick: <span class="text-amber-ink">there isn't one.</span></p>
       </div>
 
-      <aside class="pin-panel reveal" data-reveal aria-label="Training run, epoch two">
+      <aside class="pin-panel" aria-label="Training run, epoch two">
         <div class="panel-card edge-amber">
-          <p class="eyebrow">loss curve · epoch 2</p>
-          <svg class="spark-svg mt-4" viewBox="0 0 240 72" role="img" aria-label="Training loss falling from 2.41 to 1.43">
-            <line class="spark-base" x1="0" y1="70" x2="240" y2="70"></line>
-            <polyline class="spark-line sparkline-draw" points="4,10 60,26 120,40 180,52 236,60" stroke-dasharray="360" stroke-dashoffset="360"></polyline>
+          <div class="flex items-baseline justify-between gap-3">
+            <p class="eyebrow">loss curve · epoch <span data-run-epoch>2</span></p>
+            <span class="font-mono tnum text-eyebrow text-amber-ink" data-run-clock>02:47</span>
+          </div>
+
+          <svg class="spark-svg mt-5" viewBox="0 0 240 80" role="img" aria-label="Training loss falling from 2.41 to 1.43">
+            <line class="spark-base" x1="0" y1="78" x2="240" y2="78"></line>
+            <polyline class="run-line" data-run-line points="4,8 33,17 62,27 91,38 120,48 149,56 178,63 207,68 236,72"></polyline>
+            <circle class="run-dot" data-run-dot cx="236" cy="72" r="3.5"></circle>
           </svg>
+
           <div class="mt-6 grid grid-cols-2 gap-4">
             <div>
-              <div class="stat-value tnum">1.43</div>
+              <div class="stat-value tnum" data-run-loss>1.43</div>
               <div class="stat-label">loss, falling</div>
             </div>
             <div>
-              <div class="stat-value tnum">98%</div>
+              <div class="stat-value tnum" data-run-util>98%</div>
               <div class="stat-label">GPU utilisation</div>
             </div>
           </div>
-          <p class="mt-6 flex items-center gap-2 font-mono text-eyebrow text-amber-ink">
+
+          <p class="mt-6 eyebrow">VRAM</p>
+          <svg class="vram-meter mt-2" viewBox="0 0 240 6" preserveAspectRatio="none" aria-hidden="true">
+            <rect class="vram-track" x="0" y="2" width="240" height="2" rx="1"></rect>
+            <rect class="vram-fill" data-run-vram x="0" y="1" width="234" height="4" rx="2"></rect>
+          </svg>
+          <p class="mt-3 flex items-center gap-2 font-mono text-eyebrow text-amber-ink">
             <span class="live-dot" aria-hidden="true"><span class="live-dot-ping"></span><span class="live-dot-core"></span></span>
-            RTX 4090 · 23.4 / 24 GB
+            RTX 4090 · <span data-run-vram-label>23.4</span> / 24 GB
           </p>
         </div>
       </aside>
@@ -287,51 +357,51 @@
   </div>
 </section>
 
-<!-- ============================ DIVIDER (quiet gradientField) ============================ -->
-<div class="divider-band" aria-hidden="true"><canvas id="divider-field" class="nh-gl-canvas"></canvas></div>
+<!-- ============================ CHAPTER FIVE (the dark act) ============================ -->
+<!-- The page inverts here, once. The chapter where we say the uncomfortable thing
+     gets the only other dark band besides the footer: it should feel like the
+     lights coming up, not another card. -->
+<section id="ch5" class="dark-act" aria-labelledby="ch5-title">
+  <div class="container-page max-w-3xl" id="trust">
+    <p class="reveal eyebrow dark-eyebrow mb-3" data-reveal>chapter five</p>
+    <h2 id="ch5-title" class="reveal text-display" data-reveal>What we'll say to your face.</h2>
 
-<!-- ============================ CHAPTER FIVE ============================ -->
-<section id="ch5" class="border-t border-line" aria-labelledby="ch5-title">
-  <div class="container-page max-w-3xl py-24" id="trust">
-    <p class="reveal eyebrow mb-3" data-reveal>chapter five</p>
-    <h2 id="ch5-title" class="reveal text-display text-ink" data-reveal>What we'll say to your face.</h2>
-
-    <div class="reveal mt-8 space-y-5 text-muted" data-reveal>
+    <div class="prose-block dark-prose">
       <p>Here's the chapter most companies would cut.</p>
       <p>Asha's job ran on a real person's machine. That has honest consequences, and we print every one of them before you click Create, not after something breaks.</p>
     </div>
 
-    <div class="reveal panel-card edge-amber mt-10 text-small leading-relaxed text-muted" data-reveal>
+    <div class="reveal dark-panel mt-10" data-reveal>
       <!-- source: trust-box design/deliverables/security.md -->
       <!-- copy-ok:locked-trust-box -->
       <p><strong class="text-ink">Honest by design.</strong> Your instance runs on a real person's machine — curated, identity-verified, and known to us, but not a datacenter. A skilled host could inspect a running VM, so don't put data on it that you couldn't tolerate exposed. Disks aren't encrypted at rest and aren't forensically wiped on delete. GPU memory may carry residue between renters. Your traffic exits through the host's own internet connection. We log connection metadata at our gateway for 30 days for abuse handling — never your session contents, which are encrypted end-to-end between you and your VM. If a vendor tells you their distributed cloud is as private as AWS, they're lying. We won't.</p>
       <!-- /source -->
     </div>
 
-    <div class="reveal mt-8 text-muted" data-reveal>
-      <p>If that paragraph rules NodeHive out for your workload, good. It did its job, and it's why the fine print lives in chapter five, not in size seven font. The rest of it is in the <a class="link-underline" href="#faq">questions below</a> and the <a class="link-underline" href="/terms/">terms</a>, written the same way.</p>
+    <div class="prose-block dark-prose">
+      <p>If that paragraph rules NodeHive out for your workload, good. It did its job, and it's why the fine print lives in chapter five, not in size seven font. The rest of it is in the <a class="dark-link" href="#faq">questions below</a> and the <a class="dark-link" href="/terms/">terms</a>, written the same way.</p>
     </div>
-    <p class="reveal mt-8 text-h2 text-ink" data-reveal>We'd rather lose you honestly than keep you by omission.</p>
+    <p class="reveal chapter-punch dark-punch" data-reveal>We'd rather lose you honestly than keep you by omission.</p>
   </div>
 </section>
 
 <!-- ============================ CHAPTER SIX ============================ -->
-<section id="ch6" class="border-t border-line bg-panel-2" aria-labelledby="ch6-title">
-  <div class="container-page max-w-3xl py-24">
+<section id="ch6" class="chapter" aria-labelledby="ch6-title">
+  <div class="container-page max-w-3xl">
     <p class="reveal eyebrow mb-3" data-reveal>chapter six</p>
     <h2 id="ch6-title" class="reveal text-display text-ink" data-reveal>Your chapter.</h2>
 
-    <div class="reveal mt-8 space-y-5 text-muted" data-reveal>
+    <div class="prose-block">
       <p>Now the part we promised at the start.</p>
       <p>There is no Asha. There is no Rohan. We haven't met them yet, we told you so in the first line. We're a young company: no ten thousand testimonials, no wall of smiling headshots, and we refuse to invent either. So we did the honest thing: we wrote you a story, and told you it was one.</p>
       <p>But the rooms are real. They're everywhere. And one of them is probably yours.</p>
     </div>
-    <p class="reveal mt-8 text-h2 text-ink" data-reveal>The story was fiction. <span class="text-amber-ink">The machine is not.</span></p>
+    <p class="reveal chapter-punch" data-reveal>The story was fiction. <span class="text-amber-ink">The machine is not.</span></p>
   </div>
 
   <div class="container-page pb-24">
-    <p class="reveal eyebrow mt-14 text-center" data-reveal>Which room are you in?</p>
-    <div class="reveal stagger mt-6 grid gap-5 md:grid-cols-2">
+    <p class="reveal eyebrow mt-16 text-center" data-reveal>Which room are you in?</p>
+    <div class="mt-6 grid gap-5 md:grid-cols-2">
       <a class="reveal panel-card panel-card-h" href="https://api.nodehive.io/signup" data-reveal>
         <span class="eyebrow">door one</span>
         <h3 class="mt-3 text-h2 text-ink">"I have an idea and no GPU."</h3>
@@ -345,18 +415,18 @@
         <span class="mt-4 inline-block text-small text-amber-ink">Start hosting</span>
       </a>
     </div>
-    <p class="reveal mt-14 text-center text-h3 text-ink" data-reveal>AI for anyone. <span class="text-amber-ink">Powered by everyone.</span></p>
-    <p class="reveal mt-2 text-center text-small text-muted" data-reveal>NodeHive, built in India, honest by design.</p>
+    <p class="reveal mt-16 text-center text-h3 text-ink" data-reveal>AI for anyone. <span class="text-amber-ink">Powered by everyone.</span></p>
+    <p class="mt-2 text-center text-small text-muted">NodeHive, built in India, honest by design.</p>
   </div>
 </section>
 
 <!-- ============================ APPENDIX: PRICING ============================ -->
-<section id="appendix" class="border-t border-line">
-  <div class="container-page py-24">
+<section id="appendix" class="chapter chapter-alt">
+  <div class="container-page">
     <p class="reveal eyebrow mb-3" data-reveal>appendix a · the receipt</p>
     <h2 class="reveal text-display text-ink" data-reveal>One shape. One price.</h2>
     <div class="mt-12 grid items-stretch gap-6 lg:grid-cols-[1.2fr_1fr]">
-      <div class="reveal panel-card edge-amber !p-8" data-reveal>
+      <div class="panel-card edge-amber !p-8" data-reveal>
         <h3 class="font-mono text-h2 text-ink">RTX 4090 · 24 GB VRAM</h3>
         <div class="spec-grid mt-6">
           <div class="spec-row"><span class="spec-key">gpu</span><span class="spec-val">RTX 4090, whole card</span></div>
@@ -372,26 +442,26 @@
         <p class="mt-6 flex flex-wrap items-center gap-3 text-small text-muted"><a class="btn-primary" href="https://api.nodehive.io/signup">Create instance</a> Sold out? <a class="link-underline" href="mailto:hello@nodehive.io">hello@nodehive.io</a> for the waitlist.</p>
       </div>
       <div class="flex flex-col justify-between gap-5">
-        <div class="reveal panel-card" data-reveal>
+        <div class="panel-card">
           <h3 class="text-h3 text-ink">What the meter does</h3>
           <p class="mt-2 text-small text-muted">Runs from create to delete, only for reachable hours. Reboot doesn't stop it, the GPU stays yours. Delete to stop paying.</p>
         </div>
-        <div class="reveal panel-card" data-reveal>
+        <div class="panel-card">
           <h3 class="text-h3 text-ink">What you won't find</h3>
           <p class="mt-2 text-small text-muted">No egress fees. No reserved minimums. No "contact sales." No stopped-but-billing state pretending to be a feature.</p>
         </div>
-        <p class="reveal text-small text-muted" data-reveal><a class="link-underline" href="/pricing/">Full pricing and interruption semantics</a></p>
+        <p class="text-small text-muted"><a class="link-underline" href="/pricing/">Full pricing and interruption semantics</a></p>
       </div>
     </div>
   </div>
 </section>
 
 <!-- ============================ APPENDIX: FAQ ============================ -->
-<section id="faq" class="border-t border-line bg-panel-2">
-  <div class="container-page max-w-3xl py-24">
+<section id="faq" class="chapter">
+  <div class="container-page max-w-3xl">
     <p class="reveal eyebrow mb-3" data-reveal>appendix b · faq</p>
     <h2 class="reveal text-display text-ink" data-reveal>Questions people actually ask</h2>
-    <div class="reveal faq-list mt-8" data-reveal>
+    <div class="faq-list mt-8">
 
       <details class="faq-row" open>
         <summary class="cursor-pointer text-ink">1. Can the person who owns the host machine see my data?</summary>
@@ -444,8 +514,8 @@
 <section class="border-t border-line">
   <div class="container-page max-w-3xl py-32 text-center">
     <h2 class="reveal text-display text-ink" data-reveal>A whole 4090, five minutes from now.</h2>
-    <p class="reveal mt-4 text-muted" data-reveal>No card at signup. Delete anytime. You read the fine print in chapter five, that's all of it.</p>
-    <a class="btn-primary mt-9" href="https://api.nodehive.io/signup" data-reveal>Get a GPU</a>
+    <p class="mt-4 text-muted">No card at signup. Delete anytime. You read the fine print in chapter five, that's all of it.</p>
+    <a class="btn-primary mt-9" href="https://api.nodehive.io/signup">Get a GPU</a>
   </div>
 </section>
 

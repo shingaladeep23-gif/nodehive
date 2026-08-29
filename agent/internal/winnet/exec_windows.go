@@ -112,6 +112,23 @@ func (e *Exec) RemoveInstance(ctx context.Context, port int) error {
 	return nil
 }
 
+// AuditBase asserts every guest-isolation firewall rule IsolationRules
+// creates is still present (SEC-WIN-1) — the Windows analogue of
+// netshim.Shim.AuditBase. Wired into both reconciler.Reconciler.AuditBase
+// (called every reconcile cycle) and winpreflight.Check (called every
+// heartbeat) so a rule removed after setup — by a host operator, who has
+// Administrator on their own machine, or by anything else — is caught and
+// reported, not silently trusted. Replaces the prior no-op
+// (agent_windows.go used to hand the reconciler `func() error { return nil
+// }` here).
+func (e *Exec) AuditBase(ctx context.Context) error {
+	out, err := e.runOne(ctx, AuditQuery())
+	if err != nil {
+		return fmt.Errorf("winnet: audit query failed: %w", err)
+	}
+	return VerifyIsolation(out)
+}
+
 // SetAll is the reconciler's rebuild-from-expectation call. portproxy has no
 // atomic full-table replace (unlike nft -f -, netshim.Shim.Apply), so this
 // diffs desired vs the live table instead of blindly flushing — a mid-diff

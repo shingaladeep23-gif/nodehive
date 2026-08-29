@@ -121,13 +121,17 @@ func sampleConns(ctx context.Context) []gwapply.Conn {
 	return gwapply.ParseConntrack(string(out), portRangeStart, portRangeEnd)
 }
 
+func buildNftBatch(ruleset string) string {
+	return "add table inet " + gwapply.NftTable + "\nflush table inet " + gwapply.NftTable + "\n" + ruleset
+}
+
 func applyNft(ctx context.Context, ruleset string) error {
 	// Atomic replace: `add table` is idempotent (no error on first run), then
 	// flush empties it, then the ruleset re-declares the chains + rules — all in
 	// one `nft -f` transaction. A bare `flush` would error when the table does
 	// not exist yet (first apply).
 	cmd := exec.CommandContext(ctx, "nft", "-f", "-")
-	cmd.Stdin = strings.NewReader("add table inet nodehive_gw\nflush table inet nodehive_gw\n" + ruleset)
+	cmd.Stdin = strings.NewReader(buildNftBatch(ruleset))
 	return cmd.Run()
 }
 

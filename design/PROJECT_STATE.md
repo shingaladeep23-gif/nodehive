@@ -2,7 +2,37 @@
 Maintained by: Coordinator. Last updated: 2026-06-10.
 Every agent MUST read this before producing anything. Do not contradict it silently — flag conflicts explicitly in your deliverable.
 
-## What we are building (V1, LOCKED)
+## AMENDMENT — 2026-08-26 (read this before the rest of the file)
+The body below is the original 2026-06-10 V1 ruling and is preserved verbatim
+for history — do not delete it. It is **superseded on the platform/supply
+question** by `design/PRD_V2.md` §1 (RATIFIED 2026-07-06, PM_DECISIONS
+R-40..R-44) and `design/execution/m4a-windows-host-platform.md`:
+
+- **Product is now a two-sided consumer GPU marketplace, not Linux-curated
+  hosts.** Supply is ordinary people's GPUs — desktops *and* gaming laptops,
+  Linux *and* Windows. Demand is unchanged (SSH-accessible whole-GPU VMs,
+  EC2-like). Every "Linux hosts only" / "curated third-party Linux hosts" /
+  "Windows hosts or guests [out of scope]" line below is superseded by this
+  reversal; the rest of this file (FSM, wire contract, honesty posture,
+  D1–D8 technical constraints for the Linux path) still holds.
+- **The Windows host path is IN PROGRESS, not shipped.** M4A-1 (Windows
+  agent core) is live-proven on real hardware (2026-07-10). M4A-2 (the
+  Windows exec layer that actually serves a VM) is NOT complete: the
+  `wgwin` WireGuard tunnel package does not exist yet (only referenced in
+  comments, `agent/cmd/nodehived/agent_windows.go:8,14,157,212`), the
+  SSH-ready probe is a stub that always errors
+  (`agent/cmd/nodehived/stubs_windows.go:20-24`), and `winpreflight`
+  therefore hardcodes a permanent blocker for every Windows host
+  (`agent/internal/winpreflight/check_windows.go:27`). See
+  `hive/agents/kelly-mt8zgjou/state-of-nodehive.md` §2/§3b for the full
+  evidence trail. Treat Windows-host claims elsewhere in the truth chain as
+  "architecture ready, exec layer not yet functional" until this closes.
+- Read `design/PRD_V2.md` (the current locked product vision) before this
+  file for anything touching supply platform, pricing, or marketplace
+  mechanics. This file remains authoritative for the Linux V1 technical
+  spine (FSM, wire contract, D1–D8) which PRD v2 does not change.
+
+## What we are building (V1, LOCKED — Linux path; see AMENDMENT above for the current two-platform product)
 A decentralized GPU cloud. Customers rent SSH-accessible GPU virtual machines that run on curated third-party Linux hosts (prosumer machines, not datacenters).
 
 Customer experience (LOCKED):
@@ -14,7 +44,7 @@ Supply: curated, invited, KYC'd hosts. NOT permissionless. Founder talks to ever
 Honesty posture (LOCKED): no confidentiality theater. Standard tier disclosure: "a skilled host could inspect a running VM — do not run data you cannot tolerate exposed." No SLA overpromising. Interruption semantics printed on the pricing page.
 
 ## Locked technical constraints
-- Linux hosts only. NVIDIA GPUs only.
+- Linux hosts only. NVIDIA GPUs only. **[SUPERSEDED 2026-08-26 on "Linux hosts only" — see AMENDMENT above; Windows is now in-scope supply, in progress. NVIDIA-GPU-only still holds.]**
 - KVM/QEMU + libvirt virtualization. Ubuntu 24.04 guest VMs.
 - SSH key injection via cloud-init (NoCloud seed ISO, volume label `cidata`).
 - One VM per GPU. Whole-GPU VFIO passthrough (GPU + its audio function).
@@ -54,3 +84,4 @@ Honesty posture (LOCKED): no confidentiality theater. Standard tier disclosure: 
 
 ## Out of scope for V1 (LOCKED)
 Billing automation, marketplace pricing/auctions, multi-GPU instances, confidential-computing tiers, distributed/durable block storage, live migration, snapshots-as-product, Windows hosts or guests, hardware attestation, multi-node networking between customer VMs.
+**["Windows hosts or guests" SUPERSEDED 2026-08-26 — see AMENDMENT above. Windows host supply is now in scope (M4A track), IN PROGRESS. Windows guests remain out of scope — guest OS is still Ubuntu regardless of host platform.]**

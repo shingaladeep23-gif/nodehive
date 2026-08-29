@@ -9,11 +9,19 @@ const SEG_LABEL: Record<string, string> = {
   "ssh-keys": "SSH keys",
   "api-keys": "API keys",
   billing: "Billing",
-  hosts: "My hosts",
+  host: "Hosting",
+  hosts: "Machines",
+  machines: "Machines",
+  earnings: "Earnings",
+  payouts: "Payouts",
   admin: "Admin",
   new: "New",
   activate: "Connect device",
 };
+
+// Literal segments that sit where a dynamic id would otherwise be expected.
+// Without this, /instances/new renders as the crumb "nh-new".
+const LITERAL_CHILD = new Set(["new"]);
 
 const ADMIN_LABEL: Record<string, string> = {
   hosts: "Fleet",
@@ -42,9 +50,10 @@ function crumbsFor(pathname: string): Crumb[] {
     acc += `/${seg}`;
     const parent = segs[i - 1];
     let label: string;
+    const idParent = parent === "instances" || parent === "hosts" || parent === "machines";
     if (parent === "admin") label = ADMIN_LABEL[seg] ?? seg;
-    else if (UUID_RE.test(seg) || (parent && (parent === "instances" || parent === "hosts")))
-      label = shortID(seg);
+    else if (LITERAL_CHILD.has(seg)) label = SEG_LABEL[seg] ?? seg;
+    else if (UUID_RE.test(seg) || idParent) label = shortID(seg);
     else label = SEG_LABEL[seg] ?? seg;
     const isLast = i === segs.length - 1;
     out.push({ label, to: isLast ? undefined : acc });

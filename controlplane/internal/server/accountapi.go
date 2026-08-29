@@ -5,12 +5,134 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 
+	"nodehive/controlplane/internal/auth"
 	"nodehive/controlplane/internal/httpx"
 	"nodehive/controlplane/internal/store"
 )
+
+// currentSessionHash returns the SHA-256 of the caller's own session cookie, so
+// a bulk revoke can spare the session doing the revoking. Empty when the caller
+// has no cookie.
+func currentSessionHash(r *http.Request) string {
+	c, err := r.Cookie("nh_session")
+	if err != nil || c.Value == "" {
+		return ""
+	}
+	return auth.HashToken(c.Value)
+}
+
+// POST /v1/account/password — change your own password.
+//
+// Before this existed there was NO way to change a password and NO way to
+// revoke a stolen session: sessions slide 30 days on every use, so a thief with
+// a cookie kept it indefinitely and the victim's only remedy was deleting the
+// account. Requires the current password (so a hijacked session cannot lock the
+// real owner out) and is session-only, per the same trust split that governs
+// API-key creation and device approval.
+//
+// On success every OTHER session is destroyed server-side — the point of the
+// endpoint is to evict a thief, so the caller keeps their own session and
+// everyone else is signed out.
+func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r)
+	if p.ViaAPIKey {
+		httpx.WriteErr(w, http.StatusForbidden, httpx.CodeForbidden, "password changes need a dashboard session")
+		return
+	}
+	var req struct {
+		CurrentPassword string `json:"current_password"`
+		NewPassword     string `json:"new_password"`
+	}
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteErr(w, http.StatusUnprocessableEntity, httpx.CodeInvalidRequest, "current_password and new_password required")
+		return
+	}
+	ctx := r.Context()
+
+	var pwHash string
+	if err := s.st.Pool.QueryRow(ctx, `SELECT password_hash FROM accounts WHERE id=$1`, p.AccountID).Scan(&pwHash); err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	if !auth.VerifyPassword(pwHash, req.CurrentPassword) {
+		httpx.WriteErr(w, http.StatusUnauthorized, httpx.CodeInvalidCredential, "current password is incorrect")
+		return
+	}
+	newHash, err := auth.HashPassword(req.NewPassword)
+	if errors.Is(err, auth.ErrWeakPassword) {
+		httpx.WriteErr(w, http.StatusUnprocessableEntity, httpx.CodeWeakPassword, "password must be at least 10 characters")
+		return
+	}
+	if err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+
+	tx, err := s.st.Pool.Begin(ctx)
+	if err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if _, err := tx.Exec(ctx, `UPDATE accounts SET password_hash=$2, updated_at=now() WHERE id=$1`,
+		p.AccountID, newHash); err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	// Evict every other session. COALESCE keeps the statement total when the
+	// caller somehow has no cookie: then ALL sessions go, which is the safe
+	// direction to fail.
+	tag, err := tx.Exec(ctx, `DELETE FROM sessions WHERE account_id=$1 AND token_hash <> COALESCE($2,'')`,
+		p.AccountID, currentSessionHash(r))
+	if err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	if err := store.InsertEvent(ctx, tx, "customer", p.AccountID, "account", p.AccountID, "account.password_changed",
+		map[string]any{"sessions_revoked": tag.RowsAffected()}); err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"status": "password_changed", "other_sessions_revoked": tag.RowsAffected(),
+	})
+}
+
+// DELETE /v1/account/sessions — sign out everywhere. Destroys every session on
+// the account except the caller's own, without requiring a password. This is
+// the "I think someone is in my account" button; API keys are revoked
+// separately via DELETE /v1/api-keys/{id}, which is why the response reports
+// how many are still live.
+func (s *Server) handleRevokeSessions(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r)
+	if p.ViaAPIKey {
+		httpx.WriteErr(w, http.StatusForbidden, httpx.CodeForbidden, "session revocation needs a dashboard session")
+		return
+	}
+	ctx := r.Context()
+	tag, err := s.st.Pool.Exec(ctx, `DELETE FROM sessions WHERE account_id=$1 AND token_hash <> COALESCE($2,'')`,
+		p.AccountID, currentSessionHash(r))
+	if err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
+	var liveKeys int
+	_ = s.st.Pool.QueryRow(ctx, `SELECT count(*) FROM api_keys WHERE account_id=$1 AND revoked_at IS NULL`,
+		p.AccountID).Scan(&liveKeys)
+	_ = store.InsertEvent(ctx, s.st.Pool, "customer", p.AccountID, "account", p.AccountID, "account.sessions_revoked",
+		map[string]any{"sessions_revoked": tag.RowsAffected()})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"status": "revoked", "sessions_revoked": tag.RowsAffected(), "api_keys_still_active": liveKeys,
+	})
+}
 
 // DELETE /v1/account — the caller erases their own account. Requires the typed
 // confirmation {"confirm":"delete my account"}. Cascade: active instances are

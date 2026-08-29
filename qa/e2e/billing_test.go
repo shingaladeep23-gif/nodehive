@@ -29,9 +29,10 @@ func startMockAgent(t *testing.T, e *env, enrollToken string) {
 }
 
 // Phase 4.1 shadow-billing smoke: a real instance lifecycle (mockhived) turns
-// into a usage line via GET /v1/admin/billing?recompute=1 — billable seconds
-// present, credited zero (host healthy), catalog price applied. The interval
-// math itself is unit-tested in controlplane/internal/metering.
+// into a usage line — recomputed via POST /v1/admin/billing/run, then read back
+// via the read-only GET /v1/admin/billing. Billable seconds present, credited
+// zero (host healthy), catalog price applied. The interval math itself is
+// unit-tested in controlplane/internal/metering.
 func TestShadowBillingLine(t *testing.T) {
 	r := bringUp(t)
 	e := r.e
@@ -54,7 +55,10 @@ func TestShadowBillingLine(t *testing.T) {
 		} `json:"lines"`
 		TotalUSD float64 `json:"total_usd"`
 	}
-	if s := e.do("GET", "/v1/admin/billing?recompute=1", nil, &resp, ""); s != 200 {
+	if s := e.do("POST", "/v1/admin/billing/run", nil, nil, ""); s != 200 {
+		t.Fatalf("admin billing run: %d", s)
+	}
+	if s := e.do("GET", "/v1/admin/billing", nil, &resp, ""); s != 200 {
 		t.Fatalf("admin billing: %d", s)
 	}
 	if len(resp.Lines) != 1 {

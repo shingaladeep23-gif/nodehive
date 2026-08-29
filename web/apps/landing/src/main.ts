@@ -1,49 +1,57 @@
 // NodeHive landing - bundled interaction module (vanilla TS, CSP-safe).
-// One entry for all five pages: mounts the signature WebGL2 flowfield on the hero
-// canvas (index only, swarm is the no-WebGL2 fallback), a quiet gradientField
-// divider band, IntersectionObserver reveals (the no-scroll-timeline fallback),
-// the mobile nav toggle, and the copy-command button. No inline scripts/styles.
+//
+// One entry for all five pages. What it mounts:
+//   · the hive map on the hero canvas (index only; the Canvas-2D swarm is the
+//     no-WebGL fallback, so the hero is never a blank box)
+//   · one scroll-scrubbed focal sequence, the chapter four training run
+//   · the globe-to-flat-map unroll across the hero stage
+//   · the two live chapter instruments (quota wall, idle card)
+//   · IntersectionObserver reveals as the no-scroll-timeline fallback
+//   · the mobile nav toggle and the copy-command button
+//
+// Deliberately NOT here any more: the blanket `every section h2 gets a parallax
+// nudge` pass from v2. A single identical entrance repeated across every heading
+// on every page is animation debt, not choreography, and it was competing with
+// the one moment that actually earns scrubbing.
+//
+// Motion libs mutate inline style= only, which is CSP-legal under style-src
+// 'unsafe-inline' (Phase 0, 2026-07-29); script-src 'self' stays locked, so
+// there is no inline <script> anywhere.
 
 import "@nodehive/ui/fonts";
 import "./styles.css";
-import { createGLField } from "@nodehive/ui/gl";
 import { createSwarm } from "@nodehive/ui/swarm";
+import type { HiveMapHandle } from "@nodehive/ui/scene";
+import type { Lenis } from "@nodehive/ui/motion";
+import { wireIdle, wireQuota, wireRun } from "./chapters";
 
 const prefersReduced =
   typeof window.matchMedia === "function" &&
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-// ---- Signature moment: WebGL2 flowfield on the hero canvas (index only) ----
-// If WebGL2 is unavailable the same canvas hosts the Canvas-2D swarm instead, so
-// there is never a blank box. A failed getContext('webgl2') leaves the canvas
-// context-free, so getContext('2d') for the swarm still succeeds.
-function mountHeroField(): void {
+let heroMap: HiveMapHandle | null = null;
+
+// ---- Signature moment: the hive map on the hero canvas (index only) ------
+// three.js is dynamically imported and only reached when a hero canvas exists,
+// so pricing/hosts/start-hosting/terms never pay for the scene library.
+async function mountHeroField(): Promise<void> {
   const canvas = document.getElementById("hero-field");
   if (!(canvas instanceof HTMLCanvasElement)) return;
-  const field = createGLField(canvas, {
-    kind: "flowfield",
-    ripple: true,
-    intensity: 0.9,
-  });
-  if (!field.supported) createSwarm(canvas);
-}
-
-// ---- Quiet gradientField divider band (ambient, no ripple, low intensity) ----
-// No fallback needed: if WebGL2 is unavailable the CSS panel background shows.
-function mountDividerField(): void {
-  const canvas = document.getElementById("divider-field");
-  if (!(canvas instanceof HTMLCanvasElement)) return;
-  createGLField(canvas, { kind: "gradientField", ripple: false, intensity: 0.3 });
+  const { createHiveMap } = await import("@nodehive/ui/scene");
+  const map = createHiveMap(canvas, { intensity: 0.95 });
+  if (map.supported) {
+    heroMap = map;
+    return;
+  }
+  createSwarm(canvas);
 }
 
 // ---- Reveal on scroll (fallback path) ----
-// Scroll-driven CSS (.nh-reveal / [data-reveal] timelines in the stylesheet) is
-// the primary path. This IntersectionObserver is the @supports-not fallback for
-// browsers without animation-timeline; it adds .is-revealed for the CSS transition.
+// Scroll-driven CSS ([data-reveal] timelines in the stylesheet) is the primary
+// path. This IntersectionObserver is the @supports-not fallback for browsers
+// without animation-timeline; it adds .is-revealed for the CSS transition.
 function wireReveals(): void {
-  const targets = Array.from(
-    document.querySelectorAll<HTMLElement>("[data-reveal]"),
-  );
+  const targets = Array.from(document.querySelectorAll<HTMLElement>("[data-reveal]"));
   if (targets.length === 0) return;
 
   // Reduced motion (or no IO support): reveal everything immediately.
@@ -64,6 +72,61 @@ function wireReveals(): void {
     { rootMargin: "0px 0px -10% 0px", threshold: 0.05 },
   );
   for (const el of targets) io.observe(el);
+}
+
+// ---- The hero stage: globe unrolls into a flat world map ----
+// Scrubbed across the hero stage (hero copy + proof strip) rather than the whole
+// document, so the unroll finishes while the map is still on screen instead of
+// completing somewhere in chapter three where nobody can see it.
+function wireHeroStage(gsap: typeof import("gsap").gsap): void {
+  const map = heroMap;
+  const stage = document.getElementById("hero-stage");
+  if (!map || !stage) return;
+  gsap.to(
+    {},
+    {
+      scrollTrigger: {
+        trigger: stage,
+        start: "top top",
+        end: "bottom center",
+        scrub: 0.4,
+        onUpdate: (self) => map.setScroll(self.progress),
+      },
+    },
+  );
+}
+
+// ---- In-page anchors, routed through Lenis ----
+// Lenis owns scroll position once mounted, so a native anchor jump (chapter
+// rail, any #href) fights it and lands in the wrong place. Every in-page
+// anchor must go through lenis.scrollTo instead of the browser default.
+function wireAnchors(lenis: Lenis): void {
+  document.addEventListener("click", (e) => {
+    const target = (e.target as HTMLElement | null)?.closest<HTMLAnchorElement>('a[href^="#"]');
+    if (!target) return;
+    const id = target.getAttribute("href");
+    if (!id || id === "#") return;
+    const dest = document.querySelector(id);
+    if (!dest) return;
+    e.preventDefault();
+    lenis.scrollTo(dest as HTMLElement);
+  });
+}
+
+// ---- GSAP ScrollTrigger + Lenis: the two scrubbed moments ----
+// CSS animation-timeline stays the default and the reduced-motion fallback for
+// every entrance on the site. GSAP is reserved for the two things CSS cannot
+// express: driving the WebGL scene from scroll, and scrubbing the training run's
+// data. Skipped entirely under reduced motion — reduced-motion visitors keep
+// native anchor jumps too, since Lenis's own eased scroll is a motion effect.
+async function mountScrollChoreography(): Promise<void> {
+  if (prefersReduced) return;
+  const { ensureGsapScrollTrigger, createSmoothScroll } = await import("@nodehive/ui/motion");
+  const gsap = ensureGsapScrollTrigger();
+  const { lenis } = createSmoothScroll();
+  wireAnchors(lenis);
+  wireHeroStage(gsap);
+  wireRun(gsap);
 }
 
 // ---- Mobile nav toggle ----
@@ -99,11 +162,15 @@ function wireCopy(): void {
 }
 
 function main(): void {
-  mountHeroField();
-  mountDividerField();
+  const heroReady = mountHeroField();
   wireReveals();
   wireNav();
   wireCopy();
+  // The chapter instruments are truthful without motion, so they run even under
+  // reduced motion: a live clock is information, not an animation.
+  wireQuota();
+  wireIdle();
+  void heroReady.then(mountScrollChoreography);
 }
 
 if (document.readyState === "loading") {

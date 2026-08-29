@@ -294,3 +294,189 @@ func TestPayoutOwnerAndHold(t *testing.T) {
 		t.Fatalf("payout hold must make the payout HELD, got %s", status)
 	}
 }
+
+// BILL-1: a customer who tops up once must have that credit consumed once —
+// not summed fresh and re-applied to every subsequent period's invoice
+// forever. This is the axis a single-period test cannot cover: it only shows
+// up ACROSS periods, because account_credits is append-only (a positive row
+// per top-up) and the bug was computing "balance" as a live SUM with no debit
+// ever written back.
+func TestCreditConsumedAcrossPeriodsNotForever(t *testing.T) {
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		t.Skip("DATABASE_URL not set; skipping metering DB tests")
+	}
+	ctx := context.Background()
+	st, err := store.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Pool.Close() })
+	if _, err := st.Pool.Exec(ctx, `DROP SCHEMA public CASCADE; CREATE SCHEMA public`); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Migrate(ctx, "../../../migrations"); err != nil {
+		t.Fatal(err)
+	}
+
+	const (
+		acct = "00000000-0000-7000-8000-0000000000a3"
+		host = "00000000-0000-7000-8000-0000000000b3"
+		i1   = "00000000-0000-7000-8000-0000000000d3"
+		i2   = "00000000-0000-7000-8000-0000000000d4"
+	)
+	ex := func(q string, args ...any) {
+		t.Helper()
+		if _, err := st.Pool.Exec(ctx, q, args...); err != nil {
+			t.Fatalf("exec %q: %v", q, err)
+		}
+	}
+	ev := func(entityID, typ string, ts time.Time, payload string) {
+		t.Helper()
+		ex(`INSERT INTO events (occurred_at, actor_type, entity_type, entity_id, event_type, payload)
+			VALUES ($1,'system','instance',$2,$3,$4::jsonb)`, ts, entityID, typ, payload)
+	}
+	ex(`INSERT INTO accounts (id, email, password_hash) VALUES ($1,'crosswk@test','x')`, acct)
+	ex(`INSERT INTO hosts (id, name, status, instance_type_id, port_block_start, disk_budget_gb)
+		VALUES ($1,'crosswk-host','ONLINE','rtx4090.1x',20000,1000)`, host)
+	ex(`INSERT INTO instances (id, account_id, state, instance_type_id, ssh_public_key)
+		VALUES ($1,$2,'DESTROYED','rtx4090.1x','k')`, i1, acct)
+	ex(`INSERT INTO instances (id, account_id, state, instance_type_id, ssh_public_key)
+		VALUES ($1,$2,'DESTROYED','rtx4090.1x','k')`, i2, acct)
+
+	ps2 := pe // pe == ps.AddDate(0,0,7): the next ISO week start.
+
+	// Period 1: instance 1 runs exactly 1h. Period 2: instance 2 runs exactly
+	// 1h too (same instance type/price), fully in the following week.
+	ev(i1, "instance.scheduled", ps.Add(1*time.Hour), `{"host_id":"`+host+`"}`)
+	ev(i1, "instance.running", ps.Add(1*time.Hour), `null`)
+	ev(i1, "instance.destroyed", ps.Add(2*time.Hour), `null`)
+	ev(i2, "instance.scheduled", ps2.Add(1*time.Hour), `{"host_id":"`+host+`"}`)
+	ev(i2, "instance.running", ps2.Add(1*time.Hour), `null`)
+	ev(i2, "instance.destroyed", ps2.Add(2*time.Hour), `null`)
+
+	m := New(st, time.Hour)
+
+	// Materialize period 1 with no credit yet, to learn the exact one-hour
+	// charge at the catalog price.
+	if err := m.RunPeriod(ctx, ps, far); err != nil {
+		t.Fatalf("RunPeriod 1: %v", err)
+	}
+	if err := m.RunInvoices(ctx, ps); err != nil {
+		t.Fatalf("RunInvoices 1 (no credit): %v", err)
+	}
+	var gross1 float64
+	if err := st.Pool.QueryRow(ctx, `SELECT gross_usd::float8 FROM invoices WHERE account_id=$1 AND period_start=$2`,
+		acct, ps).Scan(&gross1); err != nil {
+		t.Fatalf("invoice 1: %v", err)
+	}
+	if gross1 <= 0 {
+		t.Fatalf("gross1 should be positive, got %f", gross1)
+	}
+
+	// Top up EXACTLY period 1's charge, then recompute period 1's invoice.
+	ex(`INSERT INTO account_credits (id, account_id, amount_usd, reason) VALUES (gen_random_uuid(),$1,$2,'topup')`, acct, gross1)
+	if err := m.RunInvoices(ctx, ps); err != nil {
+		t.Fatalf("RunInvoices 1 (with credit): %v", err)
+	}
+	var applied1, net1 float64
+	if err := st.Pool.QueryRow(ctx, `SELECT credits_applied_usd::float8, net_usd::float8
+		FROM invoices WHERE account_id=$1 AND period_start=$2`, acct, ps).Scan(&applied1, &net1); err != nil {
+		t.Fatalf("invoice 1 reread: %v", err)
+	}
+	if applied1 < gross1-0.001 || applied1 > gross1+0.001 || net1 > 0.001 {
+		t.Fatalf("period 1 should fully consume the top-up: applied=%f net=%f (gross=%f)", applied1, net1, gross1)
+	}
+
+	// The ledger balance must now be zero: a positive top-up plus its negative
+	// debit row. Pre-fix, account_credits never got a debit row at all.
+	var balance float64
+	if err := st.Pool.QueryRow(ctx, `SELECT COALESCE(SUM(amount_usd),0)::float8 FROM account_credits WHERE account_id=$1`,
+		acct).Scan(&balance); err != nil {
+		t.Fatalf("balance: %v", err)
+	}
+	if balance < -0.001 || balance > 0.001 {
+		t.Fatalf("credit must be fully consumed after period 1, ledger balance=%f", balance)
+	}
+
+	// Period 2: same usage, but nothing is left in the ledger — the customer
+	// must be charged in full, not given the same top-up again.
+	if err := m.RunPeriod(ctx, ps2, far); err != nil {
+		t.Fatalf("RunPeriod 2: %v", err)
+	}
+	if err := m.RunInvoices(ctx, ps2); err != nil {
+		t.Fatalf("RunInvoices 2: %v", err)
+	}
+	var applied2, net2, gross2 float64
+	if err := st.Pool.QueryRow(ctx, `SELECT gross_usd::float8, credits_applied_usd::float8, net_usd::float8
+		FROM invoices WHERE account_id=$1 AND period_start=$2`, acct, ps2).Scan(&gross2, &applied2, &net2); err != nil {
+		t.Fatalf("invoice 2: %v", err)
+	}
+	if applied2 != 0 {
+		t.Fatalf("BILL-1 regression: period 2 must see NO credit applied (already consumed in period 1), got applied=%f", applied2)
+	}
+	if net2 < gross2-0.001 || net2 > gross2+0.001 {
+		t.Fatalf("period 2 net should equal its own gross charge with no credit left: net=%f gross=%f", net2, gross2)
+	}
+
+	// Recomputing period 1 again (e.g. the hourly ticker re-running a healing
+	// window) must not debit the ledger a second time.
+	if err := m.RunInvoices(ctx, ps); err != nil {
+		t.Fatalf("RunInvoices 1 (re-recompute): %v", err)
+	}
+	var debitRows int
+	if err := st.Pool.QueryRow(ctx, `SELECT count(*) FROM account_credits WHERE account_id=$1 AND amount_usd < 0`,
+		acct).Scan(&debitRows); err != nil {
+		t.Fatalf("debit rows: %v", err)
+	}
+	if debitRows != 1 {
+		t.Fatalf("recomputing the same period must not double-debit the ledger, got %d debit rows", debitRows)
+	}
+	var applied1Again float64
+	if err := st.Pool.QueryRow(ctx, `SELECT credits_applied_usd::float8 FROM invoices WHERE account_id=$1 AND period_start=$2`,
+		acct, ps).Scan(&applied1Again); err != nil {
+		t.Fatalf("invoice 1 re-reread: %v", err)
+	}
+	if applied1Again < applied1-0.001 || applied1Again > applied1+0.001 {
+		t.Fatalf("recompute changed the applied credit: was %f now %f", applied1, applied1Again)
+	}
+}
+
+// TryLockPeriod must let a second acquisition of the SAME period fail (so the
+// admin endpoint and the hourly ticker can't interleave on one period), while
+// a DIFFERENT period is unaffected.
+func TestTryLockPeriodExclusion(t *testing.T) {
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		t.Skip("DATABASE_URL not set; skipping metering DB tests")
+	}
+	ctx := context.Background()
+	st, err := store.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Pool.Close() })
+
+	m := New(st, time.Hour)
+	unlock1, ok1, err := m.TryLockPeriod(ctx, ps)
+	if err != nil || !ok1 {
+		t.Fatalf("first lock should succeed: ok=%v err=%v", ok1, err)
+	}
+
+	if _, ok2, err := m.TryLockPeriod(ctx, ps); err != nil || ok2 {
+		t.Fatalf("second lock on the SAME period must be refused: ok=%v err=%v", ok2, err)
+	}
+
+	unlockOther, okOther, err := m.TryLockPeriod(ctx, ps.AddDate(0, 0, 7))
+	if err != nil || !okOther {
+		t.Fatalf("lock on a DIFFERENT period must succeed: ok=%v err=%v", okOther, err)
+	}
+	unlockOther()
+
+	unlock1()
+	unlock1Reentrant, ok1Again, err := m.TryLockPeriod(ctx, ps)
+	if err != nil || !ok1Again {
+		t.Fatalf("lock must be re-acquirable after unlock: ok=%v err=%v", ok1Again, err)
+	}
+	unlock1Reentrant()
+}

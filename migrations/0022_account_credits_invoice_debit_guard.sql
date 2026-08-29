@@ -1,0 +1,73 @@
+-- 0022_account_credits_invoice_debit_guard.sql — DB-3 hot-path review finding.
+--
+-- BILL-1 (metering.go, applyInvoice) fixes the DB-1 finding that
+-- account_credits was insert-only, so a customer's whole balance was
+-- silently re-applied to every period's invoice forever. The fix inserts one
+-- NEGATIVE row per invoice when credit is applied:
+--
+--   INSERT INTO account_credits (id, account_id, amount_usd, reason, invoice_id, currency)
+--   VALUES ($1, $2, -applied, 'applied to invoice <id>', invoiceID, currency)
+--
+-- and guards its own idempotency in application code with a read-before-write:
+--
+--   SELECT COALESCE(-SUM(amount_usd),0) FROM account_credits WHERE invoice_id=$1
+--
+-- reusing the amount instead of debiting twice if that returns non-zero, all
+-- inside a transaction taking SELECT ... FOR UPDATE on the invoices row.
+--
+-- That applicaton-level check is real protection against the ORDINARY case
+-- (one process, one statement at a time), but it is a read-then-write, not an
+-- atomic guarantee: RunInvoices is invoked from two independent places today
+-- (the hourly metering ticker and POST /v1/admin/billing/run, see DB-1
+-- finding 3 / migrations/0021's header) with no cross-run locking. Two
+-- overlapping runs for the same invoice could both pass the SELECT before
+-- either row lands, and both INSERT a debit — which, unlike the original
+-- under-charge bug, would be a DOUBLE CHARGE: worse than the bug BILL-1 is
+-- fixing, because it errs against the customer instead of in their favour.
+-- A row lock in one transaction cannot stop a second, independent
+-- transaction from doing the same read-then-insert; only a constraint the
+-- database itself enforces across all sessions closes that gap. A lock is
+-- not a constraint.
+--
+-- THE GUARD: at most one debit row per invoice. account_credits.invoice_id
+-- already exists for exactly this (migrations/0011_money.sql:56-62, "set
+-- when a debit applies to an invoice") — the schema anticipated this from
+-- the start; the write simply hadn't landed until BILL-1. This migration
+-- adds ONLY the index; no ALTER TABLE, no column added.
+--
+-- PARTIAL IS REQUIRED, NOT STYLISTIC: every positive top-up row
+-- (paymentsapi.go) carries invoice_id NULL, and NULL is never equal to NULL
+-- under a standard unique index — but a plain (non-partial) unique index on
+-- a nullable column still costs storage/maintenance entries for every NULL
+-- row it must track alongside the real ones. Restricting to
+-- WHERE invoice_id IS NOT NULL is what makes the index mean "at most one
+-- debit per invoice" instead of nothing in particular.
+CREATE UNIQUE INDEX account_credits_one_debit_per_invoice
+    ON account_credits (invoice_id)
+    WHERE invoice_id IS NOT NULL;
+
+-- REASONED, NOT MEASURED: there is still no live Postgres on this box
+-- (service stopped, needs Administrator) — this has not been exercised
+-- against a concurrent-insert test, only reasoned from the schema and the
+-- application code described above. Verify the actual conflict behaviour
+-- (a second concurrent INSERT for the same invoice_id should raise a unique
+-- violation, which applyInvoice's caller must be ready to catch/retry) in
+-- CI's real postgres:16 container or the next live environment before
+-- relying on it as proven.
+--
+-- SUPPORTING-INDEX QUESTION, ANSWERED: does backend-eng's idempotency read
+-- (SELECT COALESCE(-SUM(amount_usd),0) FROM account_credits WHERE
+-- invoice_id=$1) need its own separate index alongside this one?
+-- REDUNDANT — no second index is added, and none should be. This partial
+-- unique index IS a btree on (invoice_id) for every row where invoice_id
+-- is not null. An equality filter "invoice_id = $1" can only ever be true
+-- for rows where invoice_id is not null (SQL's NULL semantics guarantee
+-- that regardless of what $1 turns out to be at execution time), so the
+-- planner can prove the query's predicate implies this index's predicate
+-- and use it directly — the same reasoning that lets connection_sessions'
+-- existing partial unique index (migrations/0016_orchestrator.sql:50-51)
+-- serve its own equality lookups elsewhere in this schema. The query also
+-- returns at most one matching row by construction (that is the invariant
+-- this index enforces), so there is nothing left for a second index to
+-- speed up. Adding one would be pure write-amplification on every debit
+-- insert for zero read benefit.

@@ -10,6 +10,7 @@ import (
 	"context"
 
 	"nodehive/agent/internal/gpudetect"
+	"nodehive/agent/internal/wgwin"
 )
 
 // View is the JSON shape the UI (and --json) consume. It is a stable façade over
@@ -111,6 +112,21 @@ func Run(ctx context.Context) View {
 		})
 	}
 	v.Notes = r.Notes
+
+	// WGWIN-2: the founder accepted a second install (WireGuard for Windows)
+	// in exchange for not redistributing a GPLv2 binary. The cost of that
+	// tradeoff is paid entirely at the moment a host discovers the
+	// dependency is missing, so it gets the same "guided fix" treatment as
+	// a GPU blocker — a specific, remedy-carrying entry the existing UI
+	// already renders generically, not a separate code path.
+	if found, _ := wgwin.DetectInstalled(nil); !found {
+		v.Blockers = append(v.Blockers, BlockView{
+			Code: "wgwin_not_installed", Fix: string(gpudetect.FixSoftware),
+			FixLabel: fixLabels[gpudetect.FixSoftware],
+			Detail:   wgwin.MissingMessage,
+			Steps:    []string{"Download WireGuard for Windows from wireguard.com/install", "Run the installer", "Re-run this check"},
+		})
+	}
 
 	// If the Hyper-V feature probe could not read state (typically because the
 	// caller is not elevated), say so rather than implying a hard "no".

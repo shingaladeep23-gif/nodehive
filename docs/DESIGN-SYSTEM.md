@@ -110,18 +110,28 @@ Body base is 16px (mobile inputs MUST be 16px to kill iOS zoom).
 
 ## 5. Motion — and the CSP rule that governs it
 
-**Hard CSP constraint:** production CSP is `script-src 'self'; style-src 'self'`
-with **no `'unsafe-inline'`**. Therefore:
+**Updated CSP (Phase 0, 2026-07-29):** production CSP is now
+`script-src 'self'; style-src 'self' 'unsafe-inline'` on all three surfaces.
+`script-src` is still fully locked — this only relaxed `style-src`, and only
+because that's the directive `three.js`/`gsap`/`lenis` actually need (they
+mutate inline `style=` at runtime). This was a deliberate founder decision to
+unlock a real 3D/animation stack for an award-tier rebuild; see
+`.claude/skills/nh-webgl-graphics` ("Motion stack") and `nh-scroll-motion` for
+the full rationale and the approved libraries/usage boundaries.
 
-- **NO inline `style` attributes anywhere.** They are CSP-blocked. This means
-  **NO `framer-motion` / `motion` library** (they inject inline styles). It also
-  means no `style={{ '--x': v }}` dynamic CSS vars.
-- **Motion = CSS only:** keyframes + transitions defined in the bundled
-  stylesheet, toggled by adding/removing **classes**. Reveals use
-  `IntersectionObserver` to add a class. This is CSP-safe.
+- **Inline `style=` is now CSP-legal**, so `three.js`/`@react-three/fiber`/
+  `gsap`/`lenis` are approved (via `@nodehive/ui/scene` and `@nodehive/ui/
+  motion`) — scoped per the "one signature moment per surface" craft law, not
+  used indiscriminately. `script-src 'self'` remains absolute; no inline
+  `<script>`, no `unsafe-eval`.
+- **CSS motion is still the default and the fallback**, not replaced: most
+  entrances/microstates across all three surfaces stay `animation-timeline`
+  CSS — 0 KB JS, compositor-only. GSAP ScrollTrigger is reserved for landing's
+  flagship scroll-scrubbed choreography, which CSS can't fully express.
 - **Dynamic dataviz = SVG geometry attributes** (`points`, `d`, `x`, `height`,
-  `stroke-dashoffset`) or **Canvas** — never inline style. Count-ups animate
-  `textContent`.
+  `stroke-dashoffset`) or **Canvas** — inline style is now legal but geometry
+  attributes are still preferred where they work just as well. Count-ups
+  animate `textContent`.
 - Fonts self-hosted (no font CDN). Images: `img-src 'self' data:` (data-URI SVG
   noise/icons allowed).
 
@@ -133,7 +143,33 @@ decoration, no ring-sweeps. Restraint.
 
 ---
 
-## 6. Signature: the Swarm Field (`SwarmField`, Canvas 2D)
+## 6. Signature layers: Hive Map (landing only) → GLField → SwarmField
+
+**The craft ceiling is raised on the landing page only** (founder ruling). The
+consoles stay clinical: an operator reading money and machine state is not an
+audience for spectacle. This gives three tiers, and each surface picks exactly
+one:
+
+| Layer | Module | Where | Cost |
+|---|---|---|---|
+| `hiveMap` | `@nodehive/ui/scene` (three.js) | **landing signature only** | ~480 kB, lazy chunk |
+| `GLField` | `@nodehive/ui` (raw WebGL2, no library) | in-app accent | small |
+| `SwarmField` | `@nodehive/ui` (Canvas 2D) | fallback + low-power | trivial |
+
+`hiveMap` is the ratified concept — *the world map of sleeping GPUs*: a globe of
+dormant consumer cards that ignite amber as they wake. It is deliberately NOT
+exported from the package barrel; importing it there would pull the scene
+library into the dashboard and hostapp bundles, which never render it. It is
+reached only through the `./scene` subpath export, and only by the landing app.
+
+`GLField` (raw WebGL2 — no three.js) is the in-app surface field. `SwarmField`
+(Canvas 2D, below) is the fallback for no-WebGL2 and low-power devices, and
+stays the right, lighter tool wherever a full scene would violate the "one
+signature moment per surface" craft law.
+
+The landing page carries **two dark bands** against the clinical light base —
+the honesty/interruption act and the closing act. They are the only places the
+palette inverts; a third would make darkness ordinary and cost it its meaning.
 
 A full-bleed Canvas 2D layer behind the landing hero (and a quiet reduced variant
 as an app accent). **Canvas 2D, no three.js** — lighter, CSP-trivial, fully
@@ -178,7 +214,7 @@ the app pages port cleanly. All CSP-safe (no inline styles).
   `EmptyState`, `Banner`, `Spinner`, `Skeleton` (shimmer via CSS class),
   `CodeBlock`, `Stepper`, `Gauge` (SVG arc), `Reveal` (IO fade/slide),
   `SplitReveal` (per-word/char via CSS stagger), `Logo`, `Eyebrow`
-  (mono bracket label), `SwarmField` (Section 6).
+  (mono bracket label), `SwarmField` + `GLField` (Section 6).
 
 ---
 
@@ -198,8 +234,21 @@ logic, or tests. The API seam (`web/apps/dashboard/src/lib/api.ts` types) mirror
    Same-origin `/v1`; client routing; calls `GET /v1/me` and routes to `/signin`
    if unauth. Hashed asset filenames. Routes (parity required): `/signin`,
    `/signup`, `/verify-email`, `/activate`, `/instances`, `/instances/new`,
-   `/instances/:id`, `/ssh-keys`, `/api-keys`, `/billing`, `/hosts`, `/hosts/:id`,
-   `/admin/{hosts,billing,payouts,roles,gateways}` (admin-gated).
+   `/instances/:id`, `/ssh-keys`, `/api-keys`, `/billing`,
+   `/host`, `/host/machines`, `/host/machines/:id`, `/host/earnings`,
+   `/host/payouts`, `/admin/{hosts,billing,payouts,roles,gateways}`
+   (admin-gated).
+
+   **Hosting has its own front door at `/host/*`** (founder ruling). Renting and
+   hosting are different jobs even when the same person does both, so the shell
+   carries a two-position mode switch and swaps the whole nav rather than mixing
+   both jobs into one sidebar. The pre-move `/hosts` and `/hosts/:id` routes
+   redirect (carrying the id) and must keep doing so — external links exist.
+
+   Copy note: the gate in `docs/registry/banned.txt` forbids "uptime", so the
+   hosting surfaces say **Availability** (the schedule a host sets) and
+   **Reachability** (what the last agent heartbeat proves). They are different
+   facts; do not collapse them.
 3. **Host desktop app** (`web/apps/hostapp`) — React SPA. Builds →
    **`agent/cmd/nodehive-hostapp/ui/dist`** (`//go:embed all:ui/dist`).
    **Fixed asset names** (`assets/app.js`) — do not change the rollup output
@@ -243,5 +292,17 @@ sit there during transition.
 - No CSP violations: no inline `<script>`, no inline `style` attributes, fonts
   self-hosted, dataviz via SVG-attr/Canvas.
 - Responsive at 390 / 820 / 1280; `prefers-reduced-motion` degrades to static.
-- Honesty: Canvas/WebGL cannot be screenshotted in-tool; name the exact routes to
-  eyeball and the tuning knobs (`theme.css`, the SwarmField tier constants).
+  Check horizontal overflow with `scrollWidth - clientWidth`, not by eye. A grid
+  item defaults to `min-width: auto`, so any `.term` block inside one sizes the
+  track to its longest line and pushes the whole page sideways on a phone; the
+  fix is `min-w-0` on the grid child, which keeps the scroll inside the terminal.
+- Canvas/WebGL surfaces *are* verifiable: drive the cached Chromium binary over
+  the DevTools protocol rather than relying on a screenshot flag. Real wheel
+  events are required — Lenis owns the scroll position and swallows both
+  `window.scrollTo` and native `#anchor` jumps, so a `--screenshot` run captures
+  the top of the page every time and scroll-driven reveals never fire. Read the
+  scrubbed values out of the DOM as well as capturing pixels; the numbers are
+  what prove the timeline is mapped correctly.
+- Fallback matrix to exercise per release: baseline, `prefers-reduced-motion`
+  (nothing may stay at `opacity: 0`), and WebGL2 disabled (the hero must fall
+  back to `SwarmField`, never a blank box).

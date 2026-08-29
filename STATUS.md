@@ -4,6 +4,11 @@ Date: 2026-07-29 · Owner: founder · Sources: PRD_V2 (RATIFIED), UNIFIED_DESIGN
 design/execution/master-plan-market-ready.md, fresh repo state at commit `5ce3539` (main).
 This is a status snapshot, not a spec — where it disagrees with the truth chain, the truth chain wins.
 
+**Last verified: 2026-08-26** (Creed, DOC-2, against `hive/agents/kelly-mt8zgjou/state-of-nodehive.md`
+RECON-1). HEAD is `f6b9467`, 4 weeks past this file's 2026-07-29 date and its cited `5ce3539` —
+treat every %/status cell below as a July number unless a correction below overrides it. Four
+corrections applied 2026-08-26; everything else in this file was spot-checked and still holds.
+
 ---
 
 ## 1. The goal
@@ -60,7 +65,11 @@ honestly stated ceiling (a skilled host can inspect a running VM; we say so ever
 **"The Living Hive" — Clinical Light + amber**, a light theme with one amber accent, plus a
 shared hand-rolled WebGL2 shader field and CSS `animation-timeline` scroll motion, applied
 across all 3 apps). Contracts (CSP `script-src 'self'`, locked copy, banned-word gates,
-hostapp's `<meta name="nh-token">`) held through every iteration.
+hostapp's `<meta name="nh-token">`) held through every iteration. **CORRECTED 2026-08-26**:
+`script-src 'self'` held with no exceptions, but `style-src` did not — `site/_headers:5` now
+carries `style-src 'self' 'unsafe-inline'`, a deliberate Phase-0 loosening (2026-07-29) so
+three.js/GSAP/Lenis can mutate inline styles for the landing flagship's motion stack. Recorded
+in the `nh-webgl-graphics`/`nh-scroll-motion` skills, not previously reflected here.
 
 ### C. Proof on real substrate (the existential risks)
 
@@ -79,7 +88,7 @@ hostapp's `<meta name="nh-token">`) held through every iteration.
 | M4A-1 Windows agent core (service shell, DPAPI store, wire-identical enroll/heartbeat) | ✅ **DONE + live-proven** 2026-07-10 (real laptop enrolled: DRAINING, heartbeats, GTX 1050 registered, honest preflight blockers, DPAPI resume across restart) |
 | M4A-2 VM lifecycle on Hyper-V (hvshim, winnet, wgwin) | 🟡 **exec layer built + fixture-tested, not hardware-proven** — `hvshim.Exec`/`winnet.Exec` (`//go:build windows`) now implement `pipeline.Virt`/`reconciler.Virt` and `pipeline.Net`/`reconciler.NetManager` for real (New-VM/Set-VMProcessor/New-VHD differencing disks, IMAPI2FS-built cloud-init seed ISOs, portproxy DNAT with WG-IP resolution + diff-based reconcile), wired into `agent_windows.go` in place of the old `winVirtStub`/`winNetStub`; `stubs_windows.go` now only stubs `winProbeStub` (SSH-ready wait). All fixture-tested against a fake `run.Runner` (15 new tests, all green) — no live Hyper-V run yet, still blocked on M4A-0 hardware |
 | M4A-3 self-serve host backend (`/v1/hosts`, device auth, review queue) — shared with Linux self-serve | ✅ **DONE** 2026-07-10 (self-serve enroll + quota + structural approval gate + RFC-8628 device auth + /activate; e2e-proven incl. serving a real instance) |
-| M4A-4 full onboarding/monitor desktop app · M4A-5 signed self-update + Windows go-live gate | ❌ NOT BUILT |
+| M4A-4 full onboarding/monitor desktop app · M4A-5 signed self-update + Windows go-live gate | 🟡 **M4A-4 substantially BUILT, unproven/unshipped** — `desktop/nodehive-host/` is committed (39 tracked files, `4c73f66`): onboarding flow, thermal auto-shutoff with hysteresis, tray icon, agent supervisor, auto-updater, `electron-builder.yml` with signing hooks + R2 publish. Builds; never signed or shipped (blocked on the code-signing cert, §G). **CORRECTED 2026-08-26** — this row previously read "❌ NOT BUILT", which was wrong; see `hive/agents/kelly-mt8zgjou/state-of-nodehive.md` D3. M4A-5 (signed self-update + Windows go-live gate) is still genuinely not built. |
 
 ### E. Security & resilience completion (Track S — the "honest best-effort security" promise)
 
@@ -97,7 +106,7 @@ hostapp's `<meta name="nh-token">`) held through every iteration.
 | Requirement | Status |
 |---|---|
 | Billing events seam + manual credit SQL | ✅ **DONE** (every state change emits an event in-tx) |
-| Automated metering → invoices, prepaid credits, spend caps, shadow-billing | ✅ **BUILT** 2026-07-11 (weekly usage_lines + invoices + prepaid credits + spend-cap enforcement, all from the events ledger; NH_BILLING_SHADOW; charge integration is the only remainder, after the ≥2-week shadow window) |
+| Automated metering → invoices, prepaid credits, spend caps, shadow-billing | ✅ **BUILT** 2026-07-11 (weekly usage_lines + invoices + prepaid credits + spend-cap enforcement, all from the events ledger; NH_BILLING_SHADOW). **CORRECTED 2026-08-26**: metering/invoicing math is real and produces a number, but "charge integration is the only remainder" understated the gap — **there is no inbound payment code at all**. A repo-wide grep for a payment processor returns exactly two hits, both a label-only string enum (`"razorpayx"\|"wise"\|"mor"\|"manual"` at `billingapi.go:143`) on a *payout* account, not a charge path. No card capture, no charge endpoint, no top-up flow, no webhook. Customer credits today are granted only by the founder running SQL by hand (`ops/sql/credit.sql`). Blocked on the India entity + a rail decision (`hive/agents/kelly-mt8zgjou/state-of-nodehive.md` §3a, §5.1-2) before this can even start. |
 | Host payouts: rails selection (RazorpayX / Wise / MoR — India entity, R-42), KYC, weekly payout job | 🟡 **payout backend BUILT** 2026-07-11 (weekly payout records from host_earnings, 65% split, attestation HELD, payout_accounts rails-agnostic, admin mark-paid); **rails processor integration + KYC still open** (R-42) |
 | Earnings surface, availability windows, dynamic multi-class catalog, trust & safety tooling | 🟡 **earnings + availability windows + dynamic catalog BUILT** 2026-07-11; T&S self-serve approval-queue/quota done (M4A-3), abuse tooling + Stripe Radar remain |
 
@@ -138,8 +147,12 @@ founder + agents, tracks run in parallel):
 |---|---|---|
 | 2 — Track S | **COMPLETE 2026-07-10** — shuttle, resume, attestation, Trusted tier, encryption-ON, e2e proof (TE-0 control-plane loop + datapath-drill.sh on real LUKS/age) | 0 — full-KVM drill re-run rides 1B.3 |
 | 3 — Windows supply | M4A-1 core [M] (start now) → M4A-2 lifecycle [L] → self-serve backend [M] → desktop app [L] → updates/gate [M]; M4A-0 spike gates only the GPU half | 2×[L] + 3×[M] + hardware spike |
-| 4 — Marketplace | billing automation [L], payouts [M] (rails decision first), earnings [M], availability [M], dynamic catalog [M], T&S [M], Linux self-serve [S] | 1×[L] + 5×[M] + 1×[S] |
+| 4 — Marketplace | billing automation [L], payouts [M] (rails decision first), earnings [M], availability [M], dynamic catalog [M], T&S [M] | 1×[L] + 5×[M] |
 | 5 — GA hardening | pen test, status page, roles, scale drills, Linux auto-update, OpenAPI | 2×[M] + 4×[S] |
+
+**CORRECTED 2026-08-26**: Phase 4 previously also listed "Linux self-serve [S]" as remaining
+effort (+1×[S] on top of the row above) — it already shipped in commit `08afa12`
+(`agent/installer/selfserve-install.sh`) and is removed from the remaining-work row above.
 
 Reading that honestly: **the platform spine and the entire Linux V1 surface are built (~40–50%
 of the total software by effort); the remaining half is Windows supply, the security-promise

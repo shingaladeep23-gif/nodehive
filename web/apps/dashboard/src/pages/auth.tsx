@@ -4,13 +4,16 @@ import { Banner, Button, Field, GLField, Input, Logo, SwarmField } from "@nodehi
 import { api, ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
-// Quiet swarm backdrop: the one signature moment on the auth screens.
+// Quiet flowfield backdrop on the auth screens, per DESIGN-SYSTEM B.3. This is
+// deliberately the zero-dependency WebGL2 field, not the landing page's three.js
+// hive map: the app is an Operate surface, and a sign-in screen has not earned
+// 460 kB of scene library.
 function AuthFrame({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-canvas px-4 py-16">
-      {/* Signature backdrop: a quiet GPU flowfield. Falls back to the Canvas-2D
-          swarm when WebGL2 is unavailable, so it is never a blank box. The card
-          sits on an opaque panel, so copy stays WCAG AA regardless. */}
+      {/* Falls back to the Canvas-2D swarm when WebGL2 is unavailable, so it is
+          never a blank box. The card sits on an opaque panel, so copy stays
+          WCAG AA regardless. */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0">
         <GLField
           kind="flowfield"

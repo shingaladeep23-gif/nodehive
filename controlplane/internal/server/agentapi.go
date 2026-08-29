@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
 	"time"
@@ -129,6 +130,11 @@ func (s *Server) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// maxAutoDiskBudgetGB caps the self-reported disk figure a host may install as
+// its own placement budget (R-15 auto-correct). 64 TB is far above any real
+// consumer GPU host and far below the values an inflated claim would use.
+const maxAutoDiskBudgetGB = 65536
+
 type heartbeatReq struct {
 	AgentVersion    string          `json:"agent_version"`
 	RunningVMs      []string        `json:"running_vms"`
@@ -197,28 +203,54 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request, ho
 
 	// Track S #5: verify the measured config and store the verdict. Absent
 	// attestation (pre-#5 agents) leaves the columns untouched — never a reset.
-	// The alerter turns attested_ok=false into the Q3 teeth (quarantine + hold).
+	// The alerter turns a TAMPERED verdict into the Q3 teeth (quarantine + hold).
+	//
+	// FAIL CLOSED (AUDIT-1 finding 4, founder ruling option B): the SHA
+	// allowlist is now a real gate the host cannot self-satisfy, and an
+	// allowlist lookup that ERRORS counts as not-approved. Previously an empty
+	// approved_agents table waved every build through, and a failed lookup left
+	// the verdict at its optimistic default.
+	var attestOK bool
+	var attestReason string
 	if req.Attestation != nil {
-		ok := req.Attestation.NFTBase && req.Attestation.NFTTenants
-		if ok {
-			// sha allowlist (approved_agents, founder SQL): empty table =
-			// bootstrap mode, any sha passes.
-			var approved bool
-			if err := s.st.Pool.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM approved_agents)
-				OR EXISTS (SELECT 1 FROM approved_agents WHERE sha256=$1)`, req.Attestation.AgentSHA256).Scan(&approved); err == nil {
-				ok = approved
-			}
+		var approved bool
+		if err := s.st.Pool.QueryRow(ctx,
+			`SELECT EXISTS (SELECT 1 FROM approved_agents WHERE sha256=$1)`,
+			req.Attestation.AgentSHA256).Scan(&approved); err != nil {
+			approved = false // an unavailable check is a failed check
 		}
+		attestOK, attestReason = domain.AttestationVerdict(
+			req.Attestation.NFTBase, req.Attestation.NFTTenants, req.Attestation.AgentSHA256, approved)
+
 		aj, _ := json.Marshal(req.Attestation)
-		// agent_sha256 (R-37, reserved since 0002) is fed by the same report.
+		// agent_sha256 (R-37, reserved since 0002) is fed by the same report —
+		// and it is how an operator learns which SHA to approve.
 		_, _ = s.st.Pool.Exec(ctx, `UPDATE hosts SET attestation=$2, attested_ok=$3, attested_at=now(),
-			agent_sha256=$4, updated_at=now() WHERE id=$1`, hostID, aj, ok, req.Attestation.AgentSHA256)
+			agent_sha256=$4, attestation_reason=$5, updated_at=now() WHERE id=$1`,
+			hostID, aj, attestOK, req.Attestation.AgentSHA256, attestReason)
+
+		if !attestOK {
+			// Say WHY, unambiguously, in the log as well as the response.
+			log.Printf("attestation refused host=%s reason=%s: %s", hostID, attestReason,
+				domain.AttestationMessage(attestReason, req.Attestation.AgentSHA256))
+		}
 	}
 
 	// R-15: trust the machine over the phone call — auto-correct the founder's
 	// curation figure from the first heartbeat's measured disk_total_gb.
+	//
+	// Clamped: the figure is self-reported by the host, and the scheduler's
+	// capacity filter divides placements by it, so an inflated claim pulls a
+	// disproportionate share of the fleet onto one machine and then fails those
+	// instances on real disk exhaustion. Above the ceiling the claim is recorded
+	// for founder review instead of applied.
 	if firstHeartbeat && req.DiskTotalGB > 0 {
-		_, _ = s.st.Pool.Exec(ctx, `UPDATE hosts SET disk_budget_gb=$2 WHERE id=$1`, hostID, int(req.DiskTotalGB))
+		if req.DiskTotalGB <= maxAutoDiskBudgetGB {
+			_, _ = s.st.Pool.Exec(ctx, `UPDATE hosts SET disk_budget_gb=$2 WHERE id=$1`, hostID, int(req.DiskTotalGB))
+		} else {
+			_ = store.InsertEvent(ctx, s.st.Pool, "agent", hostID, "host", hostID, "host.disk_claim_rejected",
+				map[string]any{"claimed_gb": req.DiskTotalGB, "ceiling_gb": maxAutoDiskBudgetGB})
+		}
 	}
 
 	// OFFLINE -> ONLINE on heartbeat return (§4.2); DRAINING stays DRAINING.
@@ -245,7 +277,18 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request, ho
 		}
 		expected = append(expected, e)
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"expected_instances": expected})
+	resp := map[string]any{"expected_instances": expected}
+	// Tell the agent why it was refused so the operator sees it at the host,
+	// not only in the control plane's logs. Additive: agents that ignore the
+	// key are unaffected, and it is absent entirely when nothing was reported.
+	if req.Attestation != nil {
+		resp["attestation"] = map[string]any{
+			"ok":      attestOK,
+			"reason":  attestReason,
+			"message": domain.AttestationMessage(attestReason, req.Attestation.AgentSHA256),
+		}
+	}
+	httpx.WriteJSON(w, http.StatusOK, resp)
 }
 
 // GET /agent/commands?wait=30 — long-poll; 204 = nothing; delivery marks ACKED

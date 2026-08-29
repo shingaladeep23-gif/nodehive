@@ -97,6 +97,13 @@ type Beater struct {
 	Exp     *Expectation
 	// OnAuthRevoked fires on 401 (R-18 pairing).
 	OnAuthRevoked func()
+	// OnTunnel is the tunnel-parameter refresh seam (WIN-1). It fires ONLY
+	// when the control plane actually sent params this beat; a nil response
+	// means "nothing said", never "revoked", so the callback is skipped and a
+	// running tunnel is left strictly alone. nil OnTunnel = the agent does not
+	// manage its own tunnel (every Linux host today: the installer owns
+	// wg0.conf and the agent must never rewrite it).
+	OnTunnel func(*wire.TunnelParams)
 }
 
 func (b *Beater) beat(ctx context.Context) {
@@ -133,7 +140,7 @@ func (b *Beater) beat(ctx context.Context) {
 	if b.Sources.Attestation != nil {
 		req.Attestation = b.Sources.Attestation(ctx)
 	}
-	expected, err := b.Client.Heartbeat(ctx, req)
+	expected, tunnel, err := b.Client.Heartbeat(ctx, req)
 	if err != nil {
 		if err == wire.ErrUnauthorized && b.OnAuthRevoked != nil {
 			b.OnAuthRevoked()
@@ -145,6 +152,11 @@ func (b *Beater) beat(ctx context.Context) {
 		return
 	}
 	b.Exp.Set(expected, time.Now().UTC())
+	// Tunnel refresh (WIN-1). Only on a non-nil payload: absence is silence,
+	// not revocation.
+	if tunnel != nil && b.OnTunnel != nil {
+		b.OnTunnel(tunnel)
+	}
 }
 
 func (b *Beater) Run(ctx context.Context, interval time.Duration) {

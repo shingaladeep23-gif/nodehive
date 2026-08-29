@@ -13,7 +13,7 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
       className={cn(
         "rounded-card border border-line bg-panel p-6",
         interactive &&
-          "transition-colors duration-[var(--dur-base)] ease-[var(--ease-expo)] hover:border-line-strong",
+          "transition-colors duration-[var(--dur-fast)] ease-[var(--ease-expo)] hover:border-line-strong",
         className,
       )}
       {...rest}

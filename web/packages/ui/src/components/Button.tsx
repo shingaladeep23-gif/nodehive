@@ -15,7 +15,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const base =
   "inline-flex items-center justify-center gap-2 rounded-pill font-medium " +
-  "select-none whitespace-nowrap transition-colors duration-[var(--dur-base)] " +
+  "select-none whitespace-nowrap transition-colors duration-[var(--dur-fast)] " +
   "ease-[var(--ease-expo)] active:translate-y-px disabled:opacity-45 " +
   "disabled:pointer-events-none";
 

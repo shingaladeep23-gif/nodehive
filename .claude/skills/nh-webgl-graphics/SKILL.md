@@ -1,6 +1,6 @@
 ---
 name: nh-webgl-graphics
-description: CSP-safe raw-WebGL2 shader backgrounds for NodeHive surfaces — dithered flowfield hero, animated amber gradient field, and cursor-reactive ripple. Use when building or upgrading a hero/section backdrop with GPU graphics under a strict `script-src 'self'; style-src 'self'` CSP (no inline styles, no shader libraries, no Three.js). Zero runtime dependencies. Includes full GLSL, a correct WebGL2 scaffold, DPR/perf budget, visibility pausing, and prefers-reduced-motion handling.
+description: GPU shader backgrounds for NodeHive surfaces — dithered flowfield hero, animated amber gradient field, cursor-reactive ripple (raw WebGL2, zero-dep), plus the three.js `hiveScene` particle field for the landing flagship hero. Use when building or upgrading a hero/section backdrop with GPU graphics. `script-src 'self'` stays locked everywhere; `style-src` now permits `'unsafe-inline'` (Phase 0, 2026-07-29) specifically so three.js/GSAP/Lenis can mutate inline styles — see "Motion stack" below. Includes full GLSL, a correct WebGL2 scaffold, the hiveScene three.js scaffold, DPR/perf budget, visibility pausing, and prefers-reduced-motion handling.
 metadata:
   author: nodehive
   version: "1.0.0"
@@ -14,19 +14,46 @@ surface** (Awwwards 2025 Site/Developer of the Year were both WebGL). This skill
 move under NodeHive's hard constraints: strict CSP, no dependencies, Clinical-Light + amber
 palette, and it must never hurt readability or Lighthouse.
 
-## Non-negotiable constraints (why this is not just "add a shader library")
+## Motion stack (Phase 0, 2026-07-29)
 
-- **CSP is `script-src 'self'; style-src 'self'`** — no `unsafe-inline`. So: no Paper-Shaders,
-  no Framer, no inline `<style>`/`style=`. All GLSL lives in `.ts` string literals bundled by
-  Vite; all canvas sizing is via a CSS **class**, never a `style=` attribute. Setting
-  `canvas.width`/`canvas.height` (the drawing-buffer size) is a DOM property, not a CSS inline
-  style — it is allowed and required.
-- **Raw WebGL2 only.** One fullscreen triangle, one fragment shader, one program. ~3–5 KB, one
-  GPU pass. No Three.js.
+The founder asked for a step-change into real 3D/animation ("interactive websites," Awwwards
+tier). Rather than keep hand-rolling everything in raw WebGL2, the CSP was deliberately relaxed
+to allow it: **`style-src` gained `'unsafe-inline'`** (all three surfaces — `site/_headers`,
+`controlplane/internal/server/dashboard.go`, `agent/cmd/nodehive-hostapp/main.go`) because that's
+the one directive three.js/GSAP/Lenis actually need — they mutate inline `style=` at runtime for
+transform/canvas sizing. **`script-src 'self'` stays fully locked** on every surface; bundled npm
+libraries are still same-origin JS, so this was never a `script-src` problem.
+
+Approved libraries now: `three`, `@react-three/fiber` + `@react-three/drei` (React 19-compatible,
+dashboard/hostapp only — landing is a vanilla TS MPA with no React), `gsap` (+ `ScrollTrigger`),
+`lenis`. All added to `web/packages/ui/package.json` and re-exported via `@nodehive/ui/scene`
+(`src/scene/hiveScene.ts`, raw three.js, mirrors `glField`'s lifecycle contract exactly —
+`supported` flag, DPR cap, `IntersectionObserver` pause, reduced-motion single frame) and
+`@nodehive/ui/motion` (`src/motion/index.ts`, gsap + ScrollTrigger registration + a
+`createSmoothScroll()` Lenis↔GSAP-ticker wiring helper).
+
+**This does not retire the raw-WebGL2 scaffold below** — `glField`/`SwarmField` remain the
+fallback path when WebGL2/WebGL is unavailable (`hiveScene`'s `supported: false` case), and stay
+the right tool for ambient/low-priority surfaces where a full three.js scene would be overkill
+(dashboard auth backdrop can go either way; ambient gradient dividers stay `glField`).
+
+## Non-negotiable constraints (updated for the new stack)
+
+- **`script-src 'self'`** is still absolute — no exceptions, no `unsafe-eval`. `style-src` permits
+  `'unsafe-inline'` now (see above), which is what unblocks three.js/GSAP/Lenis; nothing else
+  about the CSP changed.
+- **One signature 3D/shader moment per surface** (unchanged craft law — see `nh-award-craft`).
+  Landing gets the deepest treatment (`hiveScene`); dashboard/hostapp stay restrained.
 - **Graphics serve the palette, never fight the copy.** Amber (`#ffb300`) is the only accent.
-  Backgrounds stay low-contrast behind text (the shader output is masked/dimmed under content).
+  Backgrounds stay low-contrast behind text (the shader/scene output is masked/dimmed under
+  content).
 - **Accessibility and battery are gates, not afterthoughts.** Honor `prefers-reduced-motion`
-  (render ONE static frame, then stop the rAF loop). Pause when the canvas is off-screen.
+  (render ONE static frame, then stop the rAF loop, for both `glField` and `hiveScene`). Pause
+  when off-screen via `IntersectionObserver`.
+- **CSP self-check is now scoped, not absolute:** `grep -rIn 'style=' src` will legitimately hit
+  in files using `hiveScene`/GSAP/three.js (inline `style=` is now CSP-legal) — the gate that
+  still matters is `grep -rIn '<script' src` = 0 (no inline `<script>`, since `script-src` is
+  still locked).
 
 ## The three approved effects
 

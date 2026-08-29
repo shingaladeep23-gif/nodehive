@@ -13,12 +13,20 @@ import (
 
 	"nodehive/controlplane/internal/auth"
 	"nodehive/controlplane/internal/httpx"
+	"nodehive/controlplane/internal/money"
 	"nodehive/controlplane/internal/store"
 )
 
 type signupReq struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
+	// BillingCountry (ISO-3166 alpha-2) decides the billing currency ONCE, here,
+	// and the answer is stored on the account (PAY-2). It is deliberately not
+	// re-derived per request from an IP or a header: a customer's currency must
+	// not change because they travelled, and a price that moves mid-session is
+	// indefensible. Absent or unrecognised => USD. Changing it later is an admin
+	// action, not an inference.
+	BillingCountry string `json:"billing_country"`
 }
 
 // POST /v1/auth/signup — 201 + session; sends verification email (R-01).
@@ -45,8 +53,11 @@ func (s *Server) handleSignup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	accountID := auth.NewUUIDv7()
+	country := strings.ToUpper(strings.TrimSpace(req.BillingCountry))
 	_, err = s.st.Pool.Exec(r.Context(),
-		`INSERT INTO accounts (id, email, password_hash) VALUES ($1,$2,$3)`, accountID, req.Email, hash)
+		`INSERT INTO accounts (id, email, password_hash, billing_country, billing_currency)
+		 VALUES ($1,$2,$3,NULLIF($4,''),$5)`,
+		accountID, req.Email, hash, country, money.ForCountry(country))
 	if err != nil {
 		if store.IsUniqueViolation(err, "accounts_email_key") {
 			httpx.WriteErr(w, http.StatusConflict, httpx.CodeEmailTaken, "an account with this email already exists")
@@ -72,7 +83,8 @@ func (s *Server) handleSignup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.setSessionCookie(w, sessTok)
-	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"id": accountID, "email": req.Email, "email_verified": false})
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"id": accountID, "email": req.Email,
+		"email_verified": false, "billing_currency": money.ForCountry(country)})
 }
 
 func (s *Server) sendVerification(r *http.Request, accountID, email string) error {
@@ -147,7 +159,16 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	err := s.st.Pool.QueryRow(r.Context(),
 		`SELECT id::text, password_hash, disabled_at FROM accounts WHERE email=$1`, req.Email).
 		Scan(&accountID, &pwHash, &disabled)
-	if err != nil || disabled != nil || !auth.VerifyPassword(pwHash, req.Password) {
+	if err != nil {
+		// Unknown email. Burn the same argon2 work a real verify costs before
+		// answering: short-circuiting here returned in ~1 ms versus ~50-100 ms
+		// for a registered address, which made this endpoint a
+		// user-enumeration oracle.
+		auth.DummyVerify(req.Password)
+		httpx.WriteErr(w, http.StatusUnauthorized, httpx.CodeInvalidCredential, "invalid email or password")
+		return
+	}
+	if !auth.VerifyPassword(pwHash, req.Password) || disabled != nil {
 		httpx.WriteErr(w, http.StatusUnauthorized, httpx.CodeInvalidCredential, "invalid email or password")
 		return
 	}

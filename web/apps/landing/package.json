@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "postbuild": "node scripts/sync-site.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -32,9 +32,51 @@ Response 200:
 | `heartbeat_interval_s` | int | 15 |
 | `port_block_start` | int | |
 | `port_block_size` | int | 1000 |
+| `tunnel` | object? | **Optional (WIN-1).** WireGuard parameters — see below. |
 
 No `vm_shape`, no `image_version` (R-09). Host lands **DRAINING**, not ONLINE (R-12).
 Errors: `401 bad_enrollment_token` (incl. expired >72 h), `409 already_registered`.
+
+### `tunnel` (WIN-1) — optional, on register AND heartbeat
+
+Before WIN-1 the control plane assigned a gateway shard and a WG IP at register and never told
+the agent; the values reached the host only by an installer templating `wg0.conf` out-of-band,
+with the founder pairing manually (R-21). A consumer self-serve host has no founder behind it, so
+the control plane now serves what it assigns.
+
+| Field | Type | Notes |
+|---|---|---|
+| `wg_ip` | string | host tunnel address, **bare** (`10.77.0.2`) — the agent composes the CIDR from `wg_prefix_len` |
+| `wg_prefix_len` | int | 24 |
+| `wg_mtu` | int | 1380 |
+| `gateway_pubkey` | string | the assigned gateway's WireGuard public key |
+| `gateway_endpoint` | string | `host:port`, e.g. `gw.nodehive.io:51820` |
+| `gateway_allowed_ips` | string | `10.77.0.1/32` — the gateway /32 and nothing wider (§5.1) |
+| `persistent_keepalive_s` | int | 25 |
+
+**Two independently-optional halves, each ALL-OR-NOTHING.** The `wg_ip` half and the gateway half
+are emitted separately: a host can have an IP before its gateway has registered a key. A
+half-populated gateway (a pubkey with no endpoint) is **never** emitted — it would make an agent
+write a broken config. When neither half is known the key is **omitted entirely**; an empty
+`tunnel` object is not a legal payload.
+
+**Absence is NORMAL and means "not yet provisioned" — never revocation.** A host may enrol before
+any gateway exists. Agents MUST NOT tear down a running tunnel because the field is missing, or a
+control-plane hiccup becomes a fleet-wide outage.
+
+**Agents MUST validate `gateway_allowed_ips`** before applying it: a single `/32` inside
+`10.77.0.0/16`, else refuse to configure rather than widen. The value is served centrally so one
+authority defines it, but a compromised or misconfigured control plane must not be able to
+instruct hosts to route each other's traffic.
+
+**Refresh rides the heartbeat, not register.** Register fires exactly once per host — a second
+attempt is `409 already_registered` — so a gateway re-key, a DNS change, or a host that enrolled
+before its gateway existed can only converge via the heartbeat response (≤15 s).
+
+**Backward compatibility.** Purely additive: agents predating WIN-1 ignore the field (no decoder in
+this repo sets `DisallowUnknownFields`) and are unaffected. An agent that manages its own tunnel
+opts in with `tunnel_managed: true` in `agent.yaml`; the default `false` means the agent reads its
+tunnel and never writes it, which keeps every installer-managed Linux host untouched.
 
 ## POST /agent/heartbeat  (every 15 s)
 
@@ -59,6 +101,12 @@ Response 200 — **MANDATORY full expectation list, never `{}`, never a delta** 
 ```
 
 One entry per non-DESTROYED/non-FAILED instance placed on this host.
+
+The response MAY also carry the optional **`tunnel`** sibling key (WIN-1, same object as the
+register response above) — this is the tunnel-parameter refresh channel. R-08 is unchanged:
+`expected_instances` remains the mandatory full list, and a response missing it is a protocol
+error whether or not `tunnel` is present. Unlike `expected_instances`, an absent `tunnel` is **not**
+an error — a control plane predating WIN-1 simply omits it.
 
 ## GET /agent/commands?wait=30  (long-poll)
 

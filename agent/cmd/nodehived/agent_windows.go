@@ -10,10 +10,20 @@
 // enrolls, heartbeats, and reports GPU + readiness wire-identically to a
 // Linux host, but CREATE can't reach ssh-ready without a tunnel.
 //
+// SEC-WIN-1 (guest isolation, landed ahead of wgwin on purpose — the founder
+// greenlit the tunnel work, and the isolation this file wires below has to
+// exist before that work makes a Windows host reachable by a renter):
+// winnet.Exec.AuditBase now verifies winnet.IsolationRules' firewall rules
+// are present, every reconcile and every heartbeat — see winnet.go's "guest
+// isolation" doc block for the mechanism and what it does not yet cover
+// (no VM-to-VM / H6 equivalent).
+//
 // Remaining handoffs recorded here: real wg_pubkey at (re-)register once
 // wgwin exists; a Windows attestation vocabulary (the nft-specific report is
 // honestly omitted — legal pre-#5 wire shape); handshake age from winipcfg;
-// live Hyper-V validation of hvshim/winnet once M4A-0 hardware exists.
+// live Hyper-V validation of hvshim/winnet once M4A-0 hardware exists; live
+// validation of the SEC-WIN-1 firewall rules against real routed/NAT'd guest
+// traffic (fixture-tested only — see findings-gateway-agent.md).
 package main
 
 import (
@@ -43,8 +53,10 @@ import (
 	"nodehive/agent/internal/imagesync"
 	"nodehive/agent/internal/journal"
 	"nodehive/agent/internal/pipeline"
+	"nodehive/agent/internal/probe"
 	"nodehive/agent/internal/reconciler"
 	"nodehive/agent/internal/run"
+	"nodehive/agent/internal/wgwin"
 	"nodehive/agent/internal/winnet"
 	"nodehive/agent/internal/winpreflight"
 	"nodehive/agent/internal/winstore"
@@ -146,17 +158,40 @@ func runWindows(ctx context.Context, cfgPath string) {
 		}
 	}
 
+	// WGWIN-1: the keypair must exist and be STABLE before register (a
+	// second call regenerating it would orphan the gateway's peer entry —
+	// wgwin-brief.md §0c), so this happens unconditionally, before the
+	// enrolled/not-enrolled branch below, on both a fresh enroll and a
+	// restart of an already-enrolled host.
+	tun := wgwin.NewTunnel(cfg.WGInterface, cfg.StateDir)
+	// WGWIN-2: shell to the host's own installed WireGuard for Windows
+	// rather than embedding tunnel.dll — the founder's ruling (B). Service
+	// is set unconditionally; ExeService itself reports ErrNotInstalled
+	// (surfaced by winpreflight's own wgwin_not_installed check, not
+	// duplicated here) if the host hasn't installed it yet, rather than
+	// this file trying to gate on that itself.
+	tun.Service = &wgwin.ExeService{Run: run.Exec}
+	if err := tun.EnsureKeypair(); err != nil {
+		log.Fatalf("nodehived: wgwin keypair: %v", err)
+	}
+
 	id, token, ok, err := st.Load()
 	if err != nil {
 		log.Fatalf("nodehived: identity: %v", err)
 	}
 	if !ok {
-		if errs := winpreflight.Check(ctx, cfg.StateDir); len(errs) > 0 {
+		// No netExec yet this early (base network isn't up until below) — the
+		// isolation audit legitimately has nothing to check before enrollment,
+		// same as Linux's own pre-enrollment preflight call.
+		if errs := winpreflight.Check(ctx, cfg.StateDir, nil); len(errs) > 0 {
 			log.Printf("nodehived: preflight (riding heartbeats): %v", errs)
 		}
-		// wg_pubkey is empty until wgwin ships (M4A-2): honest — there is no
-		// tunnel yet, and the host stays unreachable (R-17) either way.
-		id, token, err = enroll.RegisterWith(ctx, cfg, st, "", agentVersion)
+		// WGWIN-1: a real, stable pubkey — closes the gap that used to send
+		// "" here, which is why the gateway could never program a peer for
+		// a Windows host (wgwin-brief.md Seam 1). The tunnel itself is not
+		// necessarily live yet (see OnTunnel below); the pubkey is real
+		// regardless, generated locally and never regenerated.
+		id, token, err = enroll.RegisterWith(ctx, cfg, st, tun.PublicKey(), agentVersion)
 		if err == wire.ErrUnauthorized {
 			log.Fatalf("nodehived: ENROLLMENT TOKEN REJECTED — founder must reissue (R-18 pairing)")
 		}
@@ -190,11 +225,17 @@ func runWindows(ctx context.Context, cfgPath string) {
 		}
 	}
 	virt := &hvshim.Exec{Run: run.Exec, SwitchName: winnet.SwitchName}
-	net := winnet.NewExec(run.Exec, cfg.WGInterface)
+	netExec := winnet.NewExec(run.Exec, cfg.WGInterface)
+	// WGWIN-1 §3.1: probe.Prober is almost entirely portable already — only
+	// DomIfAddr is platform-bound, and virt.DomIfAddr (hvshim, above) is its
+	// Hyper-V analogue of `virsh domifaddr`. Do not drop this cross-check
+	// (R-23): an unreserved address is a spoof signal here exactly as on
+	// Linux, not a retry case.
+	sshProbe := &probe.Prober{Run: run.Exec, DomIfAddr: virt.DomIfAddr}
 
 	var authRevoked atomic.Bool
 	deps := pipeline.Deps{
-		Virt: virt, Net: net, Probe: winProbeStub{}, J: j, Cfg: cfg,
+		Virt: virt, Net: netExec, Probe: sshProbe, J: j, Cfg: cfg,
 		ImageOK:        sync.IsOK,
 		ImagePath:      sync.Path,
 		DiskFree:       func() (float64, error) { f, _, err := disk.Usage(cfg.StateDir); return f, err },
@@ -209,16 +250,43 @@ func runWindows(ctx context.Context, cfgPath string) {
 		Sources: heartbeat.Sources{
 			AgentVersion: agentVersion,
 			RunningVMs:   func(ctx context.Context) ([]string, error) { return virt.ListDomains(ctx, true) },
-			// No WireGuard tunnel until wgwin (M4A-2): report the same
-			// never-handshaked sentinel wgwatch uses, so the host is honestly
-			// unreachable (R-17) rather than accidentally "fresh".
-			HandshakeAge: func() int { return 1 << 20 },
+			// WGWIN-1 Seam 2: tun.AgeSeconds() replaces the hardcoded
+			// 1<<20 sentinel — HandshakeMonitor reports that exact sentinel
+			// on its own until a live tunnel is actually up (no
+			// HandshakeSource is wired in this pass, see wgwin's package
+			// doc), so an un-tunnelled host stays honestly unreachable
+			// under R-17 either way; this is real plumbing, not a no-op.
+			HandshakeAge: tun.AgeSeconds,
 			DiskUsage:    func() (float64, float64, error) { return disk.Usage(cfg.StateDir) },
-			Preflight:    func(ctx context.Context) []string { return winpreflight.Check(ctx, cfg.StateDir) },
+			Preflight:    func(ctx context.Context) []string { return winpreflight.Check(ctx, cfg.StateDir, netExec.AuditBase) },
 			ImagesOK:     sync.OK,
 			// Attestation omitted: the Track S #5 report measures Linux nft
 			// isolation; sending false would (correctly) quarantine the host.
 			// M4A-2 defines the Windows measurement vocabulary with winnet.
+		},
+		// WGWIN-1: the refresh channel (wgwin-brief.md §0b/heartbeat.go's
+		// own OnTunnel contract). Fires only on a non-nil payload — absence
+		// is silence, never revocation (heartbeat.go:100-106) — so a
+		// control plane hiccup or a not-yet-provisioned gateway can never
+		// tear down a tunnel that's already up. Validates the gateway's
+		// AllowedIPs before ever rendering it (wire.ValidateAllowedIPs):
+		// a compromised or misconfigured control plane must be refused
+		// here, not obeyed, per the hub-and-spoke invariant.
+		OnTunnel: func(tp *wire.TunnelParams) {
+			if !tp.Complete() {
+				return // one half only — nothing to configure yet
+			}
+			if err := wire.ValidateAllowedIPs(tp.GatewayAllowedIPs); err != nil {
+				log.Printf("nodehived: REFUSING tunnel params: %v", err)
+				return
+			}
+			if _, err := tun.Configure(ctx, wgwin.Params{
+				Address: tp.WGIP, PrefixLen: tp.WGPrefixLen, MTU: tp.WGMTU,
+				GatewayPubkey: tp.GatewayPubkey, GatewayEndpoint: tp.GatewayEndpoint,
+				AllowedIPs: tp.GatewayAllowedIPs, PersistentKeepaliveS: tp.PersistentKeepaliveS,
+			}); err != nil {
+				log.Printf("nodehived: tunnel configure: %v", err)
+			}
 		},
 		Drift:         drift,
 		Exp:           exp,
@@ -226,12 +294,14 @@ func runWindows(ctx context.Context, cfgPath string) {
 	}
 
 	rec := &reconciler.Reconciler{
-		Virt: virt, Net: net, Probe: winProbeStub{}, J: j, Cfg: cfg,
-		// F-HA-2's audit asserts the nft isolation table exists; Windows Firewall
-		// rules are the eventual analogue (Open Risk #3, winnet.go's doc comment)
-		// but aren't wired yet — honest no-op, not a false "healthy" claim about a
-		// nft table that was never Windows's isolation mechanism to begin with.
-		AuditBase: func(context.Context) error { return nil },
+		Virt: virt, Net: netExec, Probe: sshProbe, J: j, Cfg: cfg,
+		// SEC-WIN-1: verifies the guest-isolation firewall rules (winnet.go's
+		// IsolationRules) are still present, every reconcile — the Windows
+		// analogue of netshim.Shim.AuditBase asserting inet nodehive_base.
+		// Was a hardcoded no-op; a host operator has Administrator on their
+		// own machine and could remove a rule at any time, so detection has
+		// to be live, not applied-once-and-trusted.
+		AuditBase: netExec.AuditBase,
 		Deps:      deps, Now: time.Now,
 	}
 
@@ -258,6 +328,11 @@ func runWindows(ctx context.Context, cfgPath string) {
 
 	go beater.Run(ctx, interval)
 	go rec.Run(ctx, 5*time.Minute, exp.Get, func(d []wire.DriftEntry) { drift.Add(d...) })
+	// WGWIN-1: same 60s cadence as wgwatch. A no-op tick with nothing to
+	// report until OnTunnel above calls Configure and (in a future pass) a
+	// Service/HandshakeSource are injected — wired now so the loop exists
+	// and heartbeat.AgeSeconds has a live value the moment they are.
+	go tun.Run60s(ctx)
 	go func() { // hourly: imagesync retries + journal GC (90-day, R-35)
 		t := time.NewTicker(time.Hour)
 		defer t.Stop()

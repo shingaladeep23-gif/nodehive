@@ -204,6 +204,51 @@ paths:
         "200": { description: Deleted }
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/Invalid" }
+  /v1/account/password:
+    post:
+      tags: [Auth]
+      summary: Change your password (session only)
+      description: Verifies current password, then updates password hash and revokes all other sessions on the account. The caller's session is spared.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              properties:
+                current_password: { type: string }
+                new_password: { type: string, minLength: 10 }
+      responses:
+        "200":
+          description: Password changed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: ["password_changed"] }
+                  other_sessions_revoked: { type: integer }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Invalid" }
+  /v1/account/sessions:
+    delete:
+      tags: [Auth]
+      summary: Revoke all other sessions (session only)
+      description: Emergency button to sign out every other device on this account. API keys are not affected; use DELETE /v1/api-keys/{id} to revoke a specific key.
+      responses:
+        "200":
+          description: Sessions revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: ["revoked"] }
+                  sessions_revoked: { type: integer }
+                  api_keys_still_active: { type: integer }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /v1/auth/device/start:
     post:
       tags: [Device auth]
@@ -529,6 +574,36 @@ paths:
                   month_to_date_usd: { type: number }
                   spend_cap_usd: { type: [number, "null"] }
                   invoices: { type: array, items: { $ref: "#/components/schemas/Invoice" } }
+  /v1/billing/topup:
+    post:
+      tags: [Money]
+      summary: Add credit to your account
+      description: Create a payment order to mint credit. Email must be verified first. Credit is granted only when the payment webhook confirms capture; a failed or aborted payment is not charged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                amount: { type: number, description: "Amount in account's billing currency (USD or INR)" }
+                amount_usd: { type: number, description: "Deprecated; same as amount" }
+      responses:
+        "201":
+          description: Payment order created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  payment_id: { type: string, format: uuid }
+                  order_id: { type: string }
+                  amount: { type: number }
+                  amount_minor: { type: integer }
+                  currency: { type: string, enum: [USD, INR] }
+                  key_id: { type: string, description: "Razorpay public key" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { description: Payments not available }
   /v1/billing/spend-cap:
     put:
       tags: [Money]

@@ -27,7 +27,7 @@ func TestWireGuardPeersDeterministicAnd32(t *testing.T) {
 
 func TestNftRulesetDNAT(t *testing.T) {
 	rs := NftRuleset("wg0", []DNAT{{20005, "10.77.0.9", 20005}, {20001, "10.77.0.2", 20001}})
-	if !strings.Contains(rs, "table inet nodehive_gw") {
+	if !strings.Contains(rs, "table inet "+NftTable) {
 		t.Fatal("missing table")
 	}
 	// Sorted by port: 20001 before 20005.

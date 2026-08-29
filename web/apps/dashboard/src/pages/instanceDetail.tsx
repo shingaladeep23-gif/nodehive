@@ -9,6 +9,7 @@ import {
   CodeBlock,
   Sparkline,
   Stat,
+  StatusTag,
   Stepper,
   Table,
   TBody,
@@ -18,7 +19,7 @@ import {
   TR,
 } from "@nodehive/ui";
 import { api, ApiError, type InstanceDetail, type SessionsResponse } from "../lib/api";
-import { ageStr, bytes, duration, shortID } from "../lib/format";
+import { ageStr, bytes, dateTimeStr, duration, shortID } from "../lib/format";
 import { usePoll } from "../lib/usePoll";
 import { PageHeader } from "../components/PageHeader";
 import { StatePill } from "../components/StatePill";
@@ -111,8 +112,16 @@ export function InstanceDetailPage() {
         title={
           <span className="flex flex-wrap items-center gap-3">
             {displayName}
-            <StatePill state={inst.state} />
-            {inst.state === "RUNNING" && !inst.host_reachable && <StatePill state="UNREACHABLE" />}
+            {/* One pill, not two — same reasoning as the instances list: a
+                separate "unreachable" chip next to "running" makes the reader
+                reconcile two labels for one answer. The banner below already
+                carries the detail; the title only needs the unmistakable
+                compound state. */}
+            {inst.state === "RUNNING" && !inst.host_reachable ? (
+              <StatusTag state="warn">running · unreachable</StatusTag>
+            ) : (
+              <StatePill state={inst.state} />
+            )}
           </span>
         }
         subtitle={`${inst.instance_type} · created ${ageStr(inst.created_at)} ago`}
@@ -255,7 +264,9 @@ export function InstanceDetailPage() {
                   Metadata only. Session contents are never visible to us.
                 </p>
               </div>
-              {durationTrend.length >= 2 && (
+              {/* Two points can only draw a straight line, which reads as a
+                  trend without being one. Wait for a third session. */}
+              {durationTrend.length >= 3 && (
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-[11px] text-faint">session length</span>
                   <Sparkline data={durationTrend} tone="amber" />
@@ -275,7 +286,7 @@ export function InstanceDetailPage() {
               <TBody>
                 {sessions.sessions.slice(0, 20).map((s, i) => (
                   <TR key={i}>
-                    <TD className="pl-6 text-[13px] text-muted">{new Date(s.started_at).toLocaleString()}</TD>
+                    <TD className="pl-6 text-[13px] text-muted">{dateTimeStr(s.started_at)}</TD>
                     <TD className="font-mono text-[13px]">{duration(s.duration_seconds)}</TD>
                     <TD className="font-mono text-[13px] text-muted">
                       {bytes(s.bytes_in)} / {bytes(s.bytes_out)}

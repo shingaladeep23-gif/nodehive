@@ -9,6 +9,11 @@
         -Server
     }
     reverse_proxy 127.0.0.1:8080 {
+        # Overwrite (not append) X-Forwarded-For with the real peer. Caddy's
+        # default appends, which leaves a client-supplied value leftmost in the
+        # list — the API's rate limiter would then bucket on an attacker-chosen
+        # IP and never fire. Pair with NH_TRUST_PROXY=true on the API.
+        header_up X-Forwarded-For {remote_host}
         transport http {
             # must exceed GET /agent/commands?wait=30 (long-poll)
             read_timeout 90s

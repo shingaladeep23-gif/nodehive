@@ -43,6 +43,21 @@ type identity struct {
 	AgentToken     string `json:"agent_token"`
 	PortBlockStart int    `json:"port_block_start"`
 	PortBlockSize  int    `json:"port_block_size"`
+	// Tunnel (WIN-1) is optional and absent is NORMAL — a host may enrol
+	// before any gateway exists. The fixture models it so TE-0 exercises the
+	// real shape rather than merely tolerating an unknown key.
+	Tunnel *tunnelParams `json:"tunnel,omitempty"`
+}
+
+// tunnelParams mirrors contracts/wire-v1.md POST /agent/register -> tunnel.
+type tunnelParams struct {
+	WGIP                 string `json:"wg_ip,omitempty"`
+	WGPrefixLen          int    `json:"wg_prefix_len,omitempty"`
+	WGMTU                int    `json:"wg_mtu,omitempty"`
+	GatewayPubkey        string `json:"gateway_pubkey,omitempty"`
+	GatewayEndpoint      string `json:"gateway_endpoint,omitempty"`
+	GatewayAllowedIPs    string `json:"gateway_allowed_ips,omitempty"`
+	PersistentKeepaliveS int    `json:"persistent_keepalive_s,omitempty"`
 }
 
 type wireCommand struct {
@@ -66,6 +81,31 @@ type Agent struct {
 	seenOnce map[string]bool // fail-create-once: command ids already failed
 	done     map[string]json.RawMessage
 	drift    []driftEntry
+	// lastTunnel is the most recent WIN-1 tunnel payload seen on a heartbeat
+	// (nil = the control plane has said nothing yet). Exposed via LastTunnel so
+	// TE-0 can assert the refresh channel actually converges.
+	lastTunnel *tunnelParams
+}
+
+// LastTunnel reports the tunnel parameters most recently delivered by the
+// control plane, and whether any have been. TE-0 uses it to prove that a host
+// which enrolled before its gateway existed later receives them on a heartbeat
+// without re-registering — the case that makes consumer self-serve work.
+func (a *Agent) LastTunnel() (wgIP, gatewayPubkey, gatewayEndpoint string, ok bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.lastTunnel == nil {
+		return "", "", "", false
+	}
+	return a.lastTunnel.WGIP, a.lastTunnel.GatewayPubkey, a.lastTunnel.GatewayEndpoint, true
+}
+
+// RegisteredTunnel reports the tunnel parameters returned at REGISTER (nil-safe).
+func (a *Agent) RegisteredTunnel() (wgIP string, ok bool) {
+	if a.id.Tunnel == nil {
+		return "", false
+	}
+	return a.id.Tunnel.WGIP, true
 }
 
 func New(cfg Config) *Agent {
@@ -222,6 +262,10 @@ func (a *Agent) heartbeat(ctx context.Context) error {
 	}
 	var resp struct {
 		ExpectedInstances *[]json.RawMessage `json:"expected_instances"`
+		// WIN-1 refresh channel: optional, and unlike expected_instances its
+		// absence is NOT a conformance error — a control plane predating WIN-1
+		// omits it, and so does one whose gateway half is not known yet.
+		Tunnel *tunnelParams `json:"tunnel,omitempty"`
 	}
 	status, err := a.postJSON(ctx, "/agent/heartbeat", a.id.AgentToken, body, &resp)
 	if err != nil {
@@ -238,6 +282,45 @@ func (a *Agent) heartbeat(ctx context.Context) error {
 	if resp.ExpectedInstances == nil {
 		// R-08: a heartbeat response without the key is a fatal conformance error.
 		return fmt.Errorf("CONFORMANCE: heartbeat response missing expected_instances (never {})")
+	}
+	if err := checkTunnelConformance(resp.Tunnel); err != nil {
+		return err
+	}
+	a.mu.Lock()
+	a.lastTunnel = resp.Tunnel
+	a.mu.Unlock()
+	return nil
+}
+
+// checkTunnelConformance enforces the WIN-1 emit rules the control plane
+// promises in contracts/wire-v1.md, so a violation fails TE-0 loudly instead of
+// silently handing a real agent an unusable config.
+//
+// nil is always legal: absence means "not yet provisioned", never revocation.
+func checkTunnelConformance(t *tunnelParams) error {
+	if t == nil {
+		return nil
+	}
+	// Each half is ALL-OR-NOTHING. A pubkey with no endpoint (or the reverse)
+	// is exactly the half-populated state that would make an agent write a
+	// broken tunnel config.
+	if (t.GatewayPubkey == "") != (t.GatewayEndpoint == "") {
+		return fmt.Errorf("CONFORMANCE: tunnel gateway half is partial (pubkey=%q endpoint=%q) — must be all-or-nothing",
+			t.GatewayPubkey, t.GatewayEndpoint)
+	}
+	if t.WGIP != "" && t.WGPrefixLen == 0 {
+		return fmt.Errorf("CONFORMANCE: tunnel wg_ip %q sent without wg_prefix_len", t.WGIP)
+	}
+	// The hub-and-spoke invariant (UNIFIED_DESIGN 5.1): hosts never reach each
+	// other through the gateway, so AllowedIPs is the gateway /32 and nothing
+	// wider. The fixture refuses a widened value the same way a real agent must.
+	if t.GatewayAllowedIPs != "" && t.GatewayAllowedIPs != "10.77.0.1/32" {
+		return fmt.Errorf("CONFORMANCE: tunnel gateway_allowed_ips %q — expected the gateway /32 10.77.0.1/32",
+			t.GatewayAllowedIPs)
+	}
+	// An empty object is not a legal payload: omit the key instead.
+	if t.WGIP == "" && t.GatewayPubkey == "" {
+		return fmt.Errorf("CONFORMANCE: tunnel object present but empty — omit the key entirely")
 	}
 	return nil
 }

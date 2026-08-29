@@ -8,3 +8,44 @@ nodehive-mail.log
 /gatewayd
 /docs/site/
 __pycache__/
+
+# Hive agent workspace: inboxes, per-agent memory, task board, spawn requests.
+# Operational scaffolding, not product code. Also a safety rule: hive/ was
+# untracked but NOT ignored, so a `git add -A` could sweep an agent-held
+# credential into the repo.
+hive/
+
+# Local tool state (Ruflo vector store, office-floor layout), not product code.
+ruvector.db
+roster.json
+hallways.json
+tunnels.json
+
+# Tooling config and personal positioning material - deliberately not published.
+CLAUDE.md
+AGENTS.md
+INTERVIEW_BRIEF.md
+PROJECT_INTERVIEW_BRIEF.md
+
+# Dependencies and local caches - never committed.
+node_modules/
+**/node_modules/
+.vite/
+**/.vite/
+
+# Office-floor / agent-runtime state - never product code.
+roster-backups/
+.agents/
+.claude-flow/
+palace/
+
+# Local Claude state, EXCEPT the three project skills that are genuinely ours.
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/nh-award-craft/
+!.claude/skills/nh-scroll-motion/
+!.claude/skills/nh-webgl-graphics/
+
+# Ruflo swarm runtime state (sqlite memory), not product code.
+.swarm/

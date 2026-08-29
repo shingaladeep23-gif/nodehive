@@ -18,6 +18,11 @@ export type {
   GLFieldHandle,
 } from "./gl/glField";
 
+// The three.js hive map is landing-only and is NOT exported from this barrel on
+// purpose: importing it here would pull ~460 kB of scene library into the two
+// React apps that must stay lean. Landing reaches it directly via
+// `@nodehive/ui/scene`. In-app surfaces use GLField or SwarmField above.
+
 // Actions.
 export { Button } from "./components/Button";
 export type { ButtonProps } from "./components/Button";

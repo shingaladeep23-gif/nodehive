@@ -1,5 +1,5 @@
-import { type FormEvent, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { type FormEvent, useEffect, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Coins, HardDrive, Plus, Server, Trash2 } from "lucide-react";
 import {
   AnimatedNumber,
@@ -21,7 +21,7 @@ import {
   THead,
   TR,
 } from "@nodehive/ui";
-import { api, ApiError, type HostEarnings, type HostRow, type Payout } from "../lib/api";
+import { api, ApiError, type HostEarnings, type HostRow } from "../lib/api";
 import { ageStr, dateRange, duration, usd } from "../lib/format";
 import { usePoll } from "../lib/usePoll";
 import { PageHeader } from "../components/PageHeader";
@@ -31,9 +31,13 @@ import { SkeletonStats, SkeletonTable } from "../components/Loaders";
 
 export function HostsPage() {
   const nav = useNavigate();
+  const [params, setParams] = useSearchParams();
   const { data, reload } = usePoll<HostRow[]>(() => api.get<HostRow[]>("/v1/hosts"), 30000);
-  const { data: payouts } = usePoll<Payout[]>(() => api.get<Payout[]>("/v1/payouts"), 0);
-  const online = data?.filter((h) => h.status === "ONLINE").length ?? 0;
+  // A machine that is ONLINE but out of heartbeat contact cannot actually take
+  // a placement, so it does not get counted as one that can.
+  const online = data?.filter((h) => h.status === "ONLINE" && h.host_reachable).length ?? 0;
+  const unreachable =
+    data?.filter((h) => h.status !== "OFFLINE" && !h.host_reachable).length ?? 0;
   const activeVms = data?.reduce((a, h) => a + h.active_instances, 0) ?? 0;
   const [enrollOpen, setEnrollOpen] = useState(false);
   const [name, setName] = useState("");
@@ -41,6 +45,16 @@ export function HostsPage() {
   const [minted, setMinted] = useState<{ host_id: string; enrollment_token: string } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  // The overview's empty state deep-links straight into enrollment. Consume
+  // the flag so a refresh doesn't reopen the modal.
+  useEffect(() => {
+    if (params.get("enroll") === null) return;
+    setMinted(null);
+    setEnrollOpen(true);
+    params.delete("enroll");
+    setParams(params, { replace: true });
+  }, [params, setParams]);
 
   async function enroll(e: FormEvent) {
     e.preventDefault();
@@ -62,8 +76,8 @@ export function HostsPage() {
     <>
       <PageHeader
         eyebrow="Hosting"
-        title="My hosts"
-        subtitle="Machines you rent out. You earn 65% of the revenue your GPU bills, paid monthly."
+        title="Machines"
+        subtitle="Machines you lend out. You earn a share of the revenue your GPU bills, paid monthly."
         actions={
           <Button
             variant="primary"
@@ -81,14 +95,14 @@ export function HostsPage() {
       {data && data.length > 0 && (
         <div className="nh-stagger mb-6 grid gap-3 sm:grid-cols-3">
           <Card>
-            <Stat label="Hosts" value={<AnimatedNumber value={data.length} />} />
+            <Stat label="Machines" value={<AnimatedNumber value={data.length} />} />
           </Card>
           <Card>
             <Stat
               label="Online"
               value={<AnimatedNumber value={online} />}
-              delta="taking placements"
-              deltaTone={online > 0 ? "ok" : "muted"}
+              delta={unreachable > 0 ? `${unreachable} not reachable` : "taking placements"}
+              deltaTone={unreachable > 0 ? "danger" : online > 0 ? "ok" : "muted"}
             />
           </Card>
           <Card>
@@ -107,7 +121,7 @@ export function HostsPage() {
       ) : data.length === 0 ? (
         <EmptyState
           icon={HardDrive}
-          title="No hosts yet"
+          title="No machines yet"
           body="Enroll a dedicated Ubuntu 24.04 machine. You'll get a one-time token for the installer; the founder reviews and flips it online."
           action={
             <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEnrollOpen(true)}>
@@ -129,9 +143,9 @@ export function HostsPage() {
             </THead>
             <TBody>
               {data.map((h) => (
-                <TR key={h.id} className="cursor-pointer" onClick={() => nav(`/hosts/${h.id}`)}>
+                <TR key={h.id} className="cursor-pointer" onClick={() => nav(`/host/machines/${h.id}`)}>
                   <TD className="pl-6 font-mono text-[13px]">
-                    <Link to={`/hosts/${h.id}`} className="hover:text-amber-ink">
+                    <Link to={`/host/machines/${h.id}`} className="hover:text-amber-ink">
                       {h.name}
                     </Link>
                   </TD>
@@ -154,44 +168,6 @@ export function HostsPage() {
           </Table>
         </Card>
       )}
-
-      {payouts && payouts.length > 0 && (
-        <Card className="mt-6 p-0">
-          <div className="p-6 pb-4">
-            <h2 className="text-h3 font-medium text-ink">Payouts</h2>
-            <p className="mt-1 text-small text-muted">Monthly bank transfer with an itemized statement.</p>
-          </div>
-          <Table>
-            <THead>
-              <TR className="hover:bg-transparent">
-                <TH className="pl-6">Period</TH>
-                <TH>Amount</TH>
-                <TH>Status</TH>
-                <TH className="pr-6">Paid</TH>
-              </TR>
-            </THead>
-            <TBody>
-              {payouts.map((p) => (
-                <TR key={p.period_start}>
-                  <TD className="pl-6 text-[13px] text-muted">{dateRange(p.period_start, p.period_end)}</TD>
-                  <TD className="font-mono text-[13px] font-medium">{usd(p.amount_usd)}</TD>
-                  <TD>
-                    <div className="flex items-center gap-2">
-                      <StatePill state={p.status} />
-                      {p.hold_reason && <span className="text-[12px] text-danger">{p.hold_reason}</span>}
-                    </div>
-                  </TD>
-                  <TD className="pr-6 text-[13px] text-muted">
-                    {p.paid_at ? new Date(p.paid_at).toLocaleDateString() : "-"}
-                  </TD>
-                </TR>
-              ))}
-            </TBody>
-          </Table>
-        </Card>
-      )}
-
-      <PayoutAccountCard />
 
       <Modal open={enrollOpen} onClose={() => setEnrollOpen(false)} title="Enroll a machine">
         {minted ? (
@@ -252,67 +228,6 @@ export function HostsPage() {
   );
 }
 
-function PayoutAccountCard() {
-  const [method, setMethod] = useState("wise");
-  const [details, setDetails] = useState("");
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  async function save(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError("");
-    setSaved(false);
-    try {
-      await api.put("/v1/payout-account", { method, details: { account: details } });
-      setSaved(true);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "save failed");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Card className="mt-6">
-      <h2 className="text-h3 font-medium text-ink">Payout account</h2>
-      <p className="mt-1 text-small text-muted">Where your monthly host earnings are sent.</p>
-      <div className="mt-4">
-        {error && <Banner tone="danger" className="mb-3">{error}</Banner>}
-        {saved && (
-          <Banner tone="ok" className="mb-3">
-            Payout account saved. It will be verified before the first transfer.
-          </Banner>
-        )}
-        <form onSubmit={save} className="flex flex-wrap items-end gap-3">
-          <Field label="Method" htmlFor="payout-method" className="w-44">
-            <Select id="payout-method" value={method} onChange={(e) => setMethod(e.target.value)}>
-              <option value="wise">Wise</option>
-              <option value="razorpayx">RazorpayX</option>
-              <option value="mor">Merchant of record</option>
-              <option value="manual">Manual / bank transfer</option>
-            </Select>
-          </Field>
-          <Field label="Account reference" htmlFor="payout-details" className="min-w-64 flex-1">
-            <Input
-              id="payout-details"
-              required
-              placeholder="account / IBAN / UPI"
-              className="font-mono"
-              value={details}
-              onChange={(e) => setDetails(e.target.value)}
-            />
-          </Field>
-          <Button type="submit" variant="primary" loading={busy}>
-            Save
-          </Button>
-        </form>
-      </div>
-    </Card>
-  );
-}
-
 export function HostDetailPage() {
   const { id = "" } = useParams();
   const nav = useNavigate();
@@ -342,7 +257,7 @@ export function HostDetailPage() {
     setActionErr("");
     try {
       await api.del(`/v1/hosts/${id}`);
-      nav("/hosts");
+      nav("/host/machines");
     } catch (e) {
       setActionErr(e instanceof ApiError ? e.message : "retire failed");
       setRetireOpen(false);
@@ -461,10 +376,10 @@ export function HostDetailPage() {
 
       <button
         type="button"
-        onClick={() => nav("/hosts")}
+        onClick={() => nav("/host/machines")}
         className="mt-8 cursor-pointer font-mono text-[13px] text-faint transition-colors hover:text-muted"
       >
-        all hosts
+        all machines
       </button>
     </>
   );

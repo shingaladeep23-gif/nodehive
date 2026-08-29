@@ -406,9 +406,20 @@ func (s *Server) handleRebootInstance(w http.ResponseWriter, r *http.Request) {
 // available_count = AVAILABLE GPU slots on hosts passing the scheduler
 // eligibility filter (Backend plan Q3 formula, flagged for CTO confirmation).
 func (s *Server) handleInstanceTypes(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r)
+	// PAY-2: quote in the caller's own billing currency. A type with no price
+	// in that currency is NOT listed — the customer cannot be shown, or
+	// charged, a price that does not exist for them. Until INR prices land,
+	// an INR account correctly sees an empty catalogue.
+	var currency string
+	if err := s.st.Pool.QueryRow(r.Context(),
+		`SELECT billing_currency FROM accounts WHERE id=$1`, p.AccountID).Scan(&currency); err != nil {
+		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		return
+	}
 	// Mirrors the scheduler filter: data volumes count against the budget (Δ2)
 	// and quarantined hosts are not available capacity (Track S #5).
-	rows, err := s.st.Pool.Query(r.Context(), `SELECT t.id, t.gpu_model, t.vcpus, t.ram_mb, t.disk_gb, t.price_usd_hour,
+	rows, err := s.st.Pool.Query(r.Context(), `SELECT t.id, t.gpu_model, t.vcpus, t.ram_mb, t.disk_gb, pr.price_hour::float8,
 		COALESCE((SELECT count(*) FROM gpus g JOIN hosts h ON h.id = g.host_id
 		  WHERE g.status='AVAILABLE' AND h.status='ONLINE' AND h.instance_type_id = t.id
 		    AND h.last_heartbeat_at > now() - interval '60 seconds'
@@ -417,7 +428,9 @@ func (s *Server) handleInstanceTypes(w http.ResponseWriter, r *http.Request) {
 		    AND COALESCE((SELECT SUM(t2.disk_gb + COALESCE(i2.data_disk_gb,0)) FROM instances i2 JOIN instance_types t2 ON t2.id=i2.instance_type_id
 		                  WHERE i2.host_id=h.id AND i2.state NOT IN ('DESTROYED','FAILED')),0) + t.disk_gb + $1 <= h.disk_budget_gb
 		), 0) AS available_count
-		FROM instance_types t ORDER BY t.id`, s.sched.DataVolumeGB())
+		FROM instance_types t
+		JOIN instance_type_prices pr ON pr.instance_type_id = t.id AND pr.currency = $2
+		ORDER BY t.id`, s.sched.DataVolumeGB(), currency)
 	if err != nil {
 		httpx.WriteErr(w, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
 		return
@@ -434,7 +447,11 @@ func (s *Server) handleInstanceTypes(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, map[string]any{
 			"id": id, "gpu_model": gpu, "vcpus": vcpus, "ram_mb": ram, "disk_gb": disk,
-			"price_usd_hour": price, "available_count": avail,
+			// price_usd_hour is kept for compatibility with existing clients but
+			// now carries the caller's currency; price_hour + currency are the
+			// unambiguous pair to read.
+			"price_usd_hour": price, "price_hour": price, "currency": currency,
+			"available_count": avail,
 		})
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)

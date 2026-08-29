@@ -2,6 +2,8 @@
 // The signature interaction: hosts as points + hairline links, amber only on live
 // nodes, rippling toward the cursor. CSP-safe: no inline styles, sizing via attrs.
 
+import { readThemeRGB } from "./theme-color";
+
 export interface SwarmOptions {
   // Override the auto-detected node count tier.
   nodeCount?: number;
@@ -24,11 +26,12 @@ interface Node {
 
 type Tier = "desktop" | "tablet" | "mobile" | "lowPower";
 
-// ---- Palette (mirrors theme.css; canvas cannot read CSS tokens cheaply) ----
-const GRAPHITE = "rgba(15,16,18,0.30)";
-const LINK = "rgba(15,16,18,0.08)";
-const AMBER = "#ffb300";
-const AMBER_SOFT = "rgba(255,179,0,";
+// ---- Palette fallbacks (SSR/no-DOM only) ----
+// The live palette is read from theme.css at init inside createSwarm, via
+// readThemeRGB — these tuples are the backstop for when that read can't run,
+// not a source of truth. Keep in sync with theme.css if you touch it.
+const FALLBACK_INK: [number, number, number] = [244, 245, 246]; // --color-ink (v5 dark)
+const FALLBACK_AMBER: [number, number, number] = [255, 179, 0]; // --color-amber
 
 const NODE_COUNT: Record<Tier, number> = {
   desktop: 90,
@@ -70,6 +73,16 @@ export function createSwarm(
   if (!ctx) {
     return { destroy() {} };
   }
+
+  // Bridge: read the live theme tokens rather than the hardcoded fallbacks,
+  // so a future palette change propagates automatically instead of silently
+  // desyncing like the old GRAPHITE/LINK hex literals once did.
+  const [inkR, inkG, inkB] = readThemeRGB("--color-ink", FALLBACK_INK);
+  const [amberR, amberG, amberB] = readThemeRGB("--color-amber", FALLBACK_AMBER);
+  const GRAPHITE = `rgba(${inkR},${inkG},${inkB},0.30)`;
+  const LINK = `rgba(${inkR},${inkG},${inkB},0.08)`;
+  const AMBER = `rgb(${amberR},${amberG},${amberB})`;
+  const AMBER_SOFT = `rgba(${amberR},${amberG},${amberB},`;
 
   const tier = detectTier();
   const lowPower = tier === "lowPower";

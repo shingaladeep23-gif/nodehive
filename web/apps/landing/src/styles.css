@@ -19,17 +19,38 @@
   padding-inline: 24px;
 }
 
-/* The swarm canvas sits full-bleed behind the hero. Sized via width/height
-   attributes in JS (CSP-safe); this only positions + scales it. */
-@utility swarm-layer {
+/* The hive map spans the hero and the proof strip below it, which is what gives
+   the globe enough scroll distance to unroll into a flat world map on screen
+   instead of doing it after the reader has already left.
+
+   The mask is doing real work, not decoration: it holds the field back where
+   the headline sits (top) so copy clears WCAG AA against it, and lets the map
+   come up to full strength lower down where the terminal and stats sit on
+   opaque panels. */
+@utility hive-layer {
   position: absolute;
   inset: 0;
   z-index: -10;
   overflow: hidden;
   pointer-events: none;
-  /* A soft fade at the bottom so links dissolve into the canvas edge. */
-  mask-image: linear-gradient(to bottom, #000 60%, transparent 100%);
-  -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent 100%);
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    transparent 18%,
+    rgba(0, 0, 0, 0.42) 30%,
+    #000 44%,
+    #000 90%,
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    transparent 18%,
+    rgba(0, 0, 0, 0.42) 30%,
+    #000 44%,
+    #000 90%,
+    transparent 100%
+  );
 }
 
 /* =========================================================================
@@ -329,6 +350,17 @@
     transform: scaleX(0);
     background-color: var(--color-amber);
   }
+  @media (prefers-reduced-motion: no-preference) {
+    @supports (animation-timeline: scroll()) {
+      .progress-fill {
+        animation: nh-grow linear both;
+        animation-timeline: scroll(root block);
+      }
+    }
+  }
+  @keyframes nh-grow {
+    to { transform: scaleX(1); }
+  }
 
   /* ---- Global scroll-driven reveals -------------------------------------
      Upgrade every existing [data-reveal] to a native scroll-driven entrance
@@ -349,9 +381,33 @@
     }
   }
 
-  /* ---- Kinetic hero headline -------------------------------------------- */
+  /* ---- Kinetic hero headline ----------------------------------------------
+     Variable-font weight/tracking settle on entry: no layout thrash, all CSS.
+     Rests at the final frame if the timeline is already past entry on load
+     (the hero is above the fold), so there's no load-flash. */
   .hero-line {
     display: block;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    @supports (animation-timeline: view()) {
+      .hero-line.nh-kinetic {
+        animation: nh-weight-in linear both;
+        animation-timeline: view();
+        animation-range: entry 0% cover 20%;
+      }
+    }
+  }
+  @keyframes nh-weight-in {
+    from {
+      font-variation-settings: "wght" 300;
+      letter-spacing: 0.04em;
+      opacity: 0.5;
+    }
+    to {
+      font-variation-settings: "wght" 560;
+      letter-spacing: -0.02em;
+      opacity: 1;
+    }
   }
 
   /* ---- Chapter rail (fixed 6-tick nav, named-timeline driven) ------------
@@ -402,22 +458,6 @@
     opacity: 0;
     transform: scaleX(0.35);
     transform-origin: left center;
-  }
-
-  /* ---- Section divider band (quiet gradientField) ----------------------- */
-  .divider-band {
-    position: relative;
-    height: 84px;
-    overflow: hidden;
-    border-top: 1px solid var(--color-line);
-    border-bottom: 1px solid var(--color-line);
-    background-color: var(--color-panel-2);
-  }
-  .divider-band > canvas {
-    position: absolute;
-    inset: 0;
-    mask-image: linear-gradient(to right, transparent, #000 22%, #000 78%, transparent);
-    -webkit-mask-image: linear-gradient(to right, transparent, #000 22%, #000 78%, transparent);
   }
 
   /* ---- Pinned stat (chapter four data beat) ----------------------------- */
@@ -638,4 +678,314 @@
     .tick-5::after { animation: nh-tick-lit linear both; animation-timeline: --ch5; animation-range: entry 55% exit 45%; }
     .tick-6::after { animation: nh-tick-lit linear both; animation-timeline: --ch6; animation-range: entry 55% exit 45%; }
   }
+}
+
+/* =========================================================================
+   v3: the hive map stage, section rhythm, and the three chapter instruments.
+
+   Rhythm principle: the page is no longer one py-24 section repeated eleven
+   times. It alternates an airy chapter against a dense instrument, and inverts
+   to ink exactly once (chapter five). Uniform rhythm was the flattest thing
+   about v2, and it is what made the story read as an article.
+   ========================================================================= */
+@layer base {
+  /* The shared --text-hero token is sized for the short headlines the other
+     four pages carry ("One class. One price."). This headline is two full
+     sentences, and at the token's 5rem ceiling its longer line wraps, turning a
+     two-line headline into four. Sized here so the token stays untouched for
+     the pages it already fits. */
+  .hero-headline {
+    max-width: 26ch;
+    font-size: clamp(2.35rem, 5.2vw, 4.15rem);
+    line-height: 1.04;
+    letter-spacing: -0.032em;
+    text-wrap: balance;
+  }
+
+  /* ---- Hero stage: hero copy + proof strip share one canvas -------------- */
+  .hero-stage {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+  }
+  .hero-copy {
+    position: relative;
+    padding-block: 96px 40px;
+  }
+  @media (min-width: 768px) {
+    .hero-copy { padding-block: 112px 56px; }
+  }
+
+  /* The legend makes the graphic self-explanatory and says what it is not.
+     Honesty is the brand; an unlabelled map implying a live global fleet would
+     be the one thing this page cannot afford. */
+  .map-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px 20px;
+    margin-top: 48px;
+    padding-inline: 24px;
+    font-family: var(--font-mono);
+    font-size: var(--text-eyebrow);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--color-faint);
+  }
+  .map-legend-key {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .map-key-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+  }
+  .map-key-night { background-color: var(--color-amber); }
+  .map-key-day { background-color: var(--color-line-strong); }
+  .map-legend-note {
+    padding-left: 20px;
+    border-left: 1px solid var(--color-line);
+    color: var(--color-faint);
+  }
+
+  /* ---- Proof strip: the receipt, dense, straight after the airy hero ----- */
+  .proof-strip {
+    position: relative;
+    padding-block: 40px 88px;
+  }
+  .proof-stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 28px 24px;
+  }
+  @media (min-width: 1024px) {
+    .proof-stats {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 22px;
+      padding-left: 32px;
+      border-left: 1px solid var(--color-line);
+    }
+    .proof-stats .stat-value { font-size: 1.5rem; }
+  }
+
+  /* ---- Chapter rhythm --------------------------------------------------- */
+  .chapter {
+    border-top: 1px solid var(--color-line);
+    padding-block: 112px;
+  }
+  .chapter-alt {
+    background-color: var(--color-panel-2);
+  }
+  @media (min-width: 1024px) {
+    .chapter { padding-block: 144px; }
+  }
+
+  /* Prose no longer animates. Thirty-odd identical fade-ups was the tell; the
+     reveals that remain are the chapter's three beats (eyebrow, title, punch)
+     and the card grids. Body copy is simply there to be read. */
+  .prose-block {
+    margin-top: 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    max-width: 66ch;
+    color: var(--color-muted);
+  }
+
+  /* The line each chapter is built to land on. Bigger than body, quieter than
+     a heading, and the one place per chapter where motion is spent. */
+  .chapter-punch {
+    margin-top: 40px;
+    max-width: 34ch;
+    font-size: clamp(1.5rem, 2.6vw, 2rem);
+    line-height: 1.22;
+    letter-spacing: -0.018em;
+    color: var(--color-ink);
+    text-wrap: balance;
+  }
+
+  /* ---- Chapter one: the quota wall you can walk into -------------------- */
+  .quota {
+    background-color: var(--color-panel);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-card);
+    overflow: hidden;
+  }
+  .quota-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .quota-step {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 13px 18px;
+    border-top: 1px solid var(--color-line);
+    font-family: var(--font-mono);
+    font-size: var(--text-small);
+    color: var(--color-ink);
+  }
+  .quota-step:first-child { border-top: 0; }
+  .quota-name { min-width: 0; }
+  .quota-note {
+    flex: none;
+    text-align: right;
+    color: var(--color-faint);
+  }
+  .quota-note-amber { color: var(--color-amber-ink); }
+  .quota-foot { display: none; }
+  .quota-hint {
+    margin: 0;
+    font-size: var(--text-small);
+    color: var(--color-muted);
+  }
+
+  /* Progressive enhancement: without JS the whole fourteen-step list shows,
+     which makes the point on its own. With JS, .is-live turns it into a form
+     the reader walks until step seven stops them. */
+  .quota.is-live .quota-step {
+    display: none;
+  }
+  .quota.is-live .quota-step.is-shown {
+    display: flex;
+  }
+  .quota.is-live .quota-step.is-blocked {
+    display: flex;
+    color: var(--color-faint);
+  }
+  .quota.is-live .quota-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    padding: 16px 18px;
+    border-top: 1px solid var(--color-line);
+    background-color: var(--color-panel-2);
+  }
+  .quota-next {
+    flex: none;
+    padding: 8px 18px;
+    font-size: var(--text-small);
+    font-weight: 500;
+    line-height: 1;
+    color: var(--color-ink);
+    background-color: var(--color-panel);
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-pill);
+    cursor: pointer;
+    transition:
+      border-color var(--dur-fast) var(--ease-expo),
+      color var(--dur-fast) var(--ease-expo);
+  }
+  .quota-next:hover:not(:disabled) { border-color: var(--color-ink); }
+  .quota-next:active:not(:disabled) { transform: translateY(1px); }
+  .quota-next:disabled {
+    cursor: not-allowed;
+    color: var(--color-faint);
+    border-color: var(--color-line);
+    border-style: dashed;
+  }
+  .quota-step.quota-wall.is-shown {
+    background-color: var(--color-amber-dim);
+  }
+
+  /* ---- Chapter two: a real clock, so the idle figure is true ------------ */
+  .idle-body { padding: 18px; }
+  .idle-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    padding-block: 7px;
+    font-family: var(--font-mono);
+    font-size: var(--text-small);
+  }
+  .idle-key { color: var(--color-muted); }
+  .idle-val {
+    text-align: right;
+    color: var(--color-ink);
+    font-variant-numeric: tabular-nums;
+  }
+  .idle-meter {
+    display: block;
+    width: 100%;
+    height: 6px;
+    margin-top: 14px;
+  }
+  .idle-track { fill: var(--color-line); }
+  .idle-fill { fill: var(--color-amber); }
+  .idle-caption {
+    margin-top: 14px;
+    font-family: var(--font-mono);
+    font-size: var(--text-eyebrow);
+    line-height: 1.6;
+    letter-spacing: 0.04em;
+    color: var(--color-muted);
+  }
+
+  /* ---- Chapter four: the scroll-scrubbed run ---------------------------- */
+  .run-line {
+    fill: none;
+    stroke: var(--color-amber);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .run-dot {
+    fill: var(--color-amber);
+    stroke: var(--color-panel);
+    stroke-width: 2;
+  }
+  .vram-meter {
+    display: block;
+    width: 100%;
+    height: 6px;
+  }
+  .vram-track { fill: var(--color-line); }
+  .vram-fill { fill: var(--color-amber); }
+
+  /* ---- Chapter five: the one inversion (mirrored for v5 dark) -----------
+     v4: the page was light everywhere except this one dark room, with a lit
+     (light) panel inside it. v5 made the whole page dark, so a dark room
+     here is no longer an inversion of anything — it blends in. Flipping
+     polarity restores the beat: one LIGHT room in an otherwise dark page.
+     Copy is unchanged; only the surface reflects. */
+  .dark-act {
+    background-color: #f2f2f3;
+    color: #0f1012;
+    padding-block: 128px;
+  }
+  @media (min-width: 1024px) {
+    .dark-act { padding-block: 160px; }
+  }
+  .dark-act .text-display { color: #0f1012; }
+  .dark-eyebrow { color: rgba(15, 16, 18, 0.5); }
+  .dark-prose { color: rgba(15, 16, 18, 0.72); }
+  .dark-punch { color: #0f1012; }
+  /* The locked trust box keeps its exact words. Its own surface needed no
+     change at all: --color-panel and --color-muted are dark/light under v5,
+     so it now reads as the dark box inside this light room, the same trick
+     reflected rather than redesigned. */
+  .dark-panel {
+    background-color: var(--color-panel);
+    border: 1px solid color-mix(in srgb, var(--color-amber) 45%, transparent);
+    border-radius: var(--radius-card);
+    padding: 28px;
+    font-size: var(--text-small);
+    line-height: 1.7;
+    color: var(--color-muted);
+  }
+  .dark-link {
+    color: #0f1012;
+    text-decoration: underline;
+    text-decoration-color: rgba(15, 16, 18, 0.4);
+    text-underline-offset: 4px;
+    transition: text-decoration-color var(--dur-fast) var(--ease-expo);
+  }
+  .dark-link:hover { text-decoration-color: var(--color-amber); }
 }

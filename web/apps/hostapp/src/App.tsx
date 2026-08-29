@@ -111,6 +111,7 @@ export function App() {
   const [error, setError] = useState("");
   const [running, setRunning] = useState(true);
   const abortRef = useRef<AbortController | null>(null);
+  const verdictRef = useRef<HTMLDivElement>(null);
 
   const run = useCallback(async () => {
     abortRef.current?.abort();
@@ -149,6 +150,37 @@ export function App() {
     apiQuit();
     window.close();
   }
+
+  // Checking -> ready/blocked state transition: a single GSAP entrance the
+  // moment the verdict resolves, once, not on every "run again" click's
+  // re-render of already-settled content (checking always shows the CSS
+  // skeleton pulse instead - see `running` above).
+  useEffect(() => {
+    if (running || !view) return;
+    const reduced =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) return;
+    const root = verdictRef.current;
+    if (!root) return;
+    let cancelled = false;
+    void import("@nodehive/ui/motion").then(({ gsap }) => {
+      if (cancelled) return;
+      const sections = root.querySelectorAll(".nh-reveal");
+      if (sections.length === 0) return;
+      gsap.from(sections, {
+        opacity: 0,
+        y: 14,
+        duration: 0.5,
+        stagger: 0.08,
+        ease: "expo.out",
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running, view]);
 
   const v = view;
   const cfg = v ? VERDICT[v.verdict] : null;
@@ -200,7 +232,7 @@ export function App() {
         )}
 
         {!running && v && cfg && (
-          <div className="space-y-6">
+          <div ref={verdictRef} className="space-y-6">
             {/* ── Signature moment: flowfield-backed verdict hero ── */}
             <section className="nh-reveal relative overflow-hidden rounded-panel border border-line bg-panel">
               <div
